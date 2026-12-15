@@ -1,0 +1,270 @@
+package my.fhs.workstatus;
+
+import android.app.Activity;
+import android.app.AlarmManager;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Fungsi native yang dipanggil oleh UI JavaScript (window.Android). */
+public class Bridge {
+    private final Activity act;
+    private final WebView web;
+    volatile String sharedText;
+    volatile String launchMeeting;
+
+    Bridge(Activity a, WebView w) {
+        act = a;
+        web = w;
+    }
+
+    private void cb(int id, JSONObject r) {
+        final String js = "window.__nativeCb(" + id + "," + JSONObject.quote(r.toString()) + ")";
+        web.post(() -> web.evaluateJavascript(js, null));
+    }
+
+    private static JSONObject err(Exception e) {
+        JSONObject r = new JSONObject();
+        try {
+            r.put("ok", false);
+            r.put("error", e.getMessage() == null ? e.toString() : e.getMessage());
+        } catch (Exception ignored) { }
+        return r;
+    }
+
+    // ---------- storan ----------
+    @JavascriptInterface
+    public String getPref(String k) {
+        return Prefs.get(act, k, "");
+    }
+
+    @JavascriptInterface
+    public void setPref(String k, String v) {
+        Prefs.put(act, k, v);
+        if (k.startsWith("imap_") || k.startsWith("claude_")) EmailJobService.schedule(act);
+    }
+
+    // ---------- rangkaian ----------
+    @JavascriptInterface
+    public void http(int id, String method, String url, String headersJson, String body) {
+        new Thread(() -> {
+            JSONObject h = null;
+            try {
+                if (headersJson != null && !headersJson.isEmpty()) h = new JSONObject(headersJson);
+            } catch (Exception ignored) { }
+            cb(id, Http.request(method, url, h, body, 30000));
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void claude(int id, String system, String user, int maxTokens) {
+        new Thread(() -> {
+            try {
+                String t = ClaudeClient.complete(act, system, user, maxTokens);
+                JSONObject r = new JSONObject();
+                r.put("ok", true);
+                r.put("text", t);
+                cb(id, r);
+            } catch (Exception e) {
+                cb(id, err(e));
+            }
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void extractMeetings(int id, String subject, String from, String date, String body) {
+        new Thread(() -> {
+            try {
+                JSONArray ms = ClaudeClient.extractMeetings(act, subject, from, date, body);
+                JSONObject r = new JSONObject();
+                r.put("ok", true);
+                r.put("meetings", ms);
+                cb(id, r);
+            } catch (Exception e) {
+                cb(id, err(e));
+            }
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void scanEmail(int id) {
+        new Thread(() -> cb(id, EmailScanner.scan(act))).start();
+    }
+
+    /** Lupakan sejarah imbasan supaya emel N hari lepas diimbas semula (cth. selepas kemas kini app). */
+    @JavascriptInterface
+    public void resetEmailSeen() {
+        Prefs.putNow(act, "imap_seen", "[]");
+    }
+
+    // ---------- salinan emel asal (paparan kanan mesyuarat) ----------
+    @JavascriptInterface
+    public String getEmailPreview(String id) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("html", EmailStore.load(act, id, "html"));
+            o.put("img", EmailStore.load(act, id, "img"));
+        } catch (Exception ignored) { }
+        return o.toString();
+    }
+
+    @JavascriptInterface
+    public void saveEmailHtml(String id, String html) {
+        EmailStore.save(act, id, "html", html);
+    }
+
+    @JavascriptInterface
+    public void saveEmailImage(String id, String dataUrl) {
+        EmailStore.save(act, id, "img", dataUrl);
+    }
+
+    @JavascriptInterface
+    public void copyEmailPreview(String from, String to) {
+        EmailStore.copy(act, from, to);
+    }
+
+    @JavascriptInterface
+    public String takePendingMeetings() {
+        synchronized (Prefs.LOCK) {
+            String s = Prefs.get(act, "pending_meetings", "[]");
+            Prefs.putNow(act, "pending_meetings", "[]");
+            return s;
+        }
+    }
+
+    // ---------- peringatan ----------
+    @JavascriptInterface
+    public void scheduleReminders(String meetingsJson) {
+        try {
+            ReminderScheduler.sync(act, new JSONArray(meetingsJson));
+        } catch (Exception ignored) { }
+    }
+
+    @JavascriptInterface
+    public String getPopupQueue() {
+        return Prefs.get(act, "popup_queue", "[]");
+    }
+
+    @JavascriptInterface
+    public void ackPopup(String key) {
+        try {
+            synchronized (Prefs.LOCK) {
+                JSONArray q = Prefs.arr(act, "popup_queue");
+                JSONArray nq = new JSONArray();
+                for (int i = 0; i < q.length(); i++) {
+                    JSONObject o = q.getJSONObject(i);
+                    if (!key.equals(o.optString("key"))) nq.put(o);
+                }
+                Prefs.putNow(act, "popup_queue", nq.toString());
+            }
+            act.getSystemService(NotificationManager.class).cancel(key.hashCode());
+        } catch (Exception ignored) { }
+    }
+
+    @JavascriptInterface
+    public boolean canExactAlarm() {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        return ((AlarmManager) act.getSystemService(Context.ALARM_SERVICE)).canScheduleExactAlarms();
+    }
+
+    @JavascriptInterface
+    public void openExactAlarmSettings() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            Intent i = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + act.getPackageName()));
+            act.runOnUiThread(() -> {
+                try { act.startActivity(i); } catch (Exception ignored) { }
+            });
+        }
+    }
+
+    @JavascriptInterface
+    public boolean notificationsEnabled() {
+        return act.getSystemService(NotificationManager.class).areNotificationsEnabled();
+    }
+
+    @JavascriptInterface
+    public void openNotificationSettings() {
+        Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+        i.putExtra(Settings.EXTRA_APP_PACKAGE, act.getPackageName());
+        act.runOnUiThread(() -> {
+            try { act.startActivity(i); } catch (Exception ignored) { }
+        });
+    }
+
+    @JavascriptInterface
+    public void testReminder() {
+        Intent i = new Intent(act, ReminderReceiver.class);
+        i.putExtra("key", "test|" + System.currentTimeMillis());
+        i.putExtra("id", "test");
+        i.putExtra("kind", "5H");
+        i.putExtra("title", "Ujian peringatan mesyuarat");
+        i.putExtra("location", "Bilik Mesyuarat Utama");
+        i.putExtra("meetingAt", System.currentTimeMillis() + ReminderScheduler.FIVE_H);
+        act.sendBroadcast(i);
+    }
+
+    // ---------- lain-lain ----------
+    @JavascriptInterface
+    public void share(String subject, String text) {
+        Intent i = new Intent(Intent.ACTION_SEND);
+        i.setType("text/plain");
+        i.putExtra(Intent.EXTRA_SUBJECT, subject);
+        i.putExtra(Intent.EXTRA_TEXT, text);
+        act.runOnUiThread(() -> act.startActivity(Intent.createChooser(i, subject)));
+    }
+
+    @JavascriptInterface
+    public void openUrl(String url) {
+        act.runOnUiThread(() -> {
+            try { act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (Exception ignored) { }
+        });
+    }
+
+    @JavascriptInterface
+    public void updateWidget(String json) {
+        Prefs.put(act, "widget_json", json);
+        StatusWidget.render(act);
+    }
+
+    @JavascriptInterface
+    public void toast(String msg) {
+        act.runOnUiThread(() -> Toast.makeText(act, msg, Toast.LENGTH_SHORT).show());
+    }
+
+    @JavascriptInterface
+    public String consumeShared() {
+        String s = sharedText;
+        sharedText = null;
+        return s == null ? "" : s;
+    }
+
+    @JavascriptInterface
+    public String consumeLaunch() {
+        String s = launchMeeting;
+        launchMeeting = null;
+        return s == null ? "" : s;
+    }
+
+    @JavascriptInterface
+    public String appVersion() {
+        try {
+            return act.getPackageManager().getPackageInfo(act.getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    @JavascriptInterface
+    public void exitApp() {
+        act.runOnUiThread(act::finish);
+    }
+}

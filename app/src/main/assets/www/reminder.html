@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<style>
+  html,body{margin:0;height:100%;background:transparent;font-family:"Roboto","Google Sans",system-ui,sans-serif;color:#F4F6FA}
+  .wrap{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}
+  .card{width:100%;max-width:560px;background:#141A24;border:3px solid #F2B807;border-radius:28px;padding:34px 24px 26px;text-align:center;box-shadow:0 0 40px rgba(242,184,7,.3);animation:pop .25s}
+  @keyframes pop{from{transform:scale(.9);opacity:0}}
+  .bell{width:84px;height:84px;margin:0 auto 8px;color:#F2B807;animation:ring 1.2s ease-in-out infinite;transform-origin:50% 10%}
+  @keyframes ring{0%,60%,100%{transform:rotate(0)}10%{transform:rotate(14deg)}20%{transform:rotate(-12deg)}30%{transform:rotate(8deg)}40%{transform:rotate(-6deg)}}
+  h1{font-size:26px;font-weight:800;margin:6px 0 10px}
+  .kind{display:inline-block;font-family:monospace;font-size:12px;letter-spacing:.14em;color:#1B1300;background:#F2B807;border-radius:12px;padding:3px 10px;margin-bottom:12px}
+  .mt{font-size:20px;font-weight:700;line-height:1.35}
+  p{color:#C9CED8;font-size:16px;line-height:1.5;margin:8px 0 0}
+  .go{margin-top:24px;background:#F2B807;color:#1B1300;border:0;border-radius:40px;padding:16px 38px;font-size:19px;font-weight:800}
+  .sub{display:flex;gap:18px;justify-content:center;margin-top:16px}
+  .sub button{background:none;border:0;color:#AEB6C4;font-size:15px;text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="wrap"><div class="card">
+  <svg class="bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 16v-5a6 6 0 1 0-12 0v5l-2 2h16z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>
+  <h1>Peringatan Mesyuarat</h1>
+  <div class="kind" id="kind"></div>
+  <div class="mt" id="title"></div>
+  <p id="when"></p>
+  <p id="loc"></p>
+  <button class="go" onclick="Pop.dismiss()">Ketik untuk tutup</button>
+  <div class="sub"><button onclick="Pop.open()">Buka app</button><button onclick="Pop.snooze(10)">Tunda 10 min</button></div>
+</div></div>
+<script>
+  var d = {};
+  try { d = JSON.parse(window.Pop ? Pop.getData() : '{}'); } catch (e) {}
+  document.getElementById('kind').textContent = d.kind === '1D' ? '1 HARI LAGI' : '5 JAM LAGI';
+  document.getElementById('title').textContent = d.title || 'Mesyuarat';
+  document.getElementById('when').textContent = (d.when || '').replace(/^(Esok|5 jam lagi) — /, '');
+  document.getElementById('loc').textContent = d.location ? '📍 ' + d.location : '';
+  // ketik di mana-mana di luar kad juga menutup
+  document.querySelector('.wrap').addEventListener('click', function (e) { if (e.target === this) Pop.dismiss(); });
+</script>
+</body>
+</html>

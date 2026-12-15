@@ -1,0 +1,287 @@
+package my.fhs.workstatus;
+
+import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+
+/**
+ * Imbas peti masuk melalui IMAP (SSL), tapis emel berkaitan mesyuarat dan guna Claude API
+ * untuk ekstrak tarikh/masa. Hasil disimpan dalam "pending_meetings" dan peringatan terus dijadualkan.
+ */
+public final class EmailScanner {
+    private EmailScanner() {}
+
+    private static final Pattern KEYWORDS = Pattern.compile(
+            "mesyuarat|meeting|perbincangan|taklimat|bengkel|workshop|perjumpaan|jemputan|invitation|invite|"
+                    + "teams\\.microsoft|zoom\\.us|webex|meet\\.google|BEGIN:VCALENDAR|agenda|minit|sesi|discussion|kick.?off|"
+                    + "dijadualkan|scheduled|ditangguhkan|dibatalkan|cancelled|postponed|reschedul",
+            Pattern.CASE_INSENSITIVE);
+
+    public static boolean configured(Context c) {
+        return !Prefs.get(c, "imap_host", "").trim().isEmpty()
+                && !Prefs.get(c, "imap_user", "").trim().isEmpty()
+                && !Prefs.get(c, "imap_pass", "").isEmpty();
+    }
+
+    public static synchronized JSONObject scan(Context c) {
+        JSONObject res = new JSONObject();
+        try {
+            if (!configured(c)) throw new Exception("Tetapan emel (IMAP) belum lengkap");
+            boolean useClaude = ClaudeClient.configured(c);
+            String claudeErr = null;
+            String host = Prefs.get(c, "imap_host", "").trim();
+            int port = Prefs.integer(c, "imap_port", 993);
+            String user = Prefs.get(c, "imap_user", "").trim();
+            String pass = Prefs.get(c, "imap_pass", "");
+            String folder = Prefs.get(c, "imap_folder", "INBOX").trim();
+            if (folder.isEmpty()) folder = "INBOX";
+            int days = Math.max(1, Prefs.integer(c, "imap_days", 7));
+            int maxPerRun = 25;
+
+            JSONArray seenArr = Prefs.arr(c, "imap_seen");
+            Set<String> seen = new HashSet<>();
+            for (int i = 0; i < seenArr.length(); i++) seen.add(seenArr.optString(i));
+
+            Imap imap = new Imap(host, port);
+            JSONArray found = new JSONArray();
+            int scanned = 0, candidates = 0, invites = 0;
+            try {
+                imap.cmd("LOGIN " + q(user) + " " + q(pass));
+                Resp sel = imap.cmd("SELECT " + q(folder));
+                String uidValidity = "0";
+                for (String l : sel.lines) {
+                    Matcher mv = Pattern.compile("UIDVALIDITY (\\d+)").matcher(l);
+                    if (mv.find()) uidValidity = mv.group(1);
+                }
+                Calendar cal = Calendar.getInstance();
+                cal.add(Calendar.DAY_OF_YEAR, -days);
+                String since = new SimpleDateFormat("d-MMM-yyyy", Locale.ENGLISH).format(cal.getTime());
+                Resp sr = imap.cmd("UID SEARCH SINCE " + since);
+                List<String> uids = new ArrayList<>();
+                for (String l : sr.lines) {
+                    if (l.startsWith("* SEARCH")) {
+                        for (String t : l.substring(8).trim().split("\\s+")) if (!t.isEmpty()) uids.add(t);
+                    }
+                }
+                // pilih emel terbaru yang belum diimbas, kemudian proses dari LAMA ke BARU
+                // supaya pindaan jemputan (SEQUENCE lebih tinggi) menimpa versi lama
+                List<String> todo = new ArrayList<>();
+                for (int i = uids.size() - 1; i >= 0 && todo.size() < maxPerRun; i--) {
+                    String key = folder + ":" + uidValidity + ":" + uids.get(i);
+                    if (!seen.contains(key)) todo.add(0, uids.get(i));
+                }
+                for (String uid : todo) {
+                    String key = folder + ":" + uidValidity + ":" + uid;
+                    Resp fr = imap.cmd("UID FETCH " + uid + " (BODY.PEEK[]<0.250000>)");
+                    scanned++;
+                    String raw = fr.literals.isEmpty() ? "" : new String(fr.literals.get(0), StandardCharsets.ISO_8859_1);
+                    MimeUtil.Msg msg = MimeUtil.parse(raw);
+                    String ref = msg.messageId.isEmpty() ? key : msg.messageId;
+                    String preview = null; // salinan emel untuk paparan kanan skrin mesyuarat
+                    seen.add(key);
+
+                    // 1) Jemputan kalendar (.ics) — tepat, tidak perlu teka tarikh
+                    List<IcsParser.Event> evs = IcsParser.parse(msg.calendar.toString());
+                    boolean anyEvent = false;
+                    for (IcsParser.Event ev : evs) {
+                        if ("REPLY".equalsIgnoreCase(ev.method) || "COUNTER".equalsIgnoreCase(ev.method)) continue; // balasan peserta
+                        anyEvent = true;
+                        JSONObject mt = IcsParser.toMeeting(ev);
+                        if (!ev.cancelled() && useClaude && claudeErr == null) {
+                            try {
+                                String body = MimeUtil.htmlToText(msg.plain.length() > 0 ? msg.plain.toString() : msg.html.toString());
+                                mt.put("notes", ClaudeClient.summarizeAgenda(c, ev.summary, ev.description, body));
+                            } catch (Exception e) {
+                                claudeErr = e.getMessage(); // simpan tarikh/masa walaupun agenda gagal
+                            }
+                        }
+                        mt.put("email_ref", ref);
+                        mt.put("email_subject", msg.subject);
+                        mt.put("email_from", msg.from);
+                        mt.put("invite", true);
+                        mt.put("id", ev.uid.isEmpty() ? ReminderScheduler.emailMeetingId(mt) : IcsParser.stableId(ev.uid));
+                        if (preview == null) preview = EmailStore.buildHtml(msg);
+                        EmailStore.save(c, mt.optString("id"), "html", preview);
+                        found.put(mt);
+                    }
+                    if (anyEvent) { candidates++; invites++; continue; }
+                    if (!evs.isEmpty()) continue; // hanya balasan RSVP
+
+                    // 2) Emel biasa yang menyebut mesyuarat — Claude baca teks
+                    String text = msg.text();
+                    if (!KEYWORDS.matcher(msg.subject + "\n" + text).find()) continue;
+                    candidates++;
+                    if (!useClaude || claudeErr != null) { seen.remove(key); continue; } // cuba lagi bila Claude tersedia
+                    JSONArray ms;
+                    try {
+                        ms = ClaudeClient.extractMeetings(c, msg.subject, msg.from, msg.date, text);
+                    } catch (Exception e) {
+                        seen.remove(key);
+                        claudeErr = e.getMessage();
+                        continue;
+                    }
+                    for (int i = 0; i < ms.length(); i++) {
+                        JSONObject mt = ms.getJSONObject(i);
+                        mt.put("email_ref", ref);
+                        mt.put("email_subject", msg.subject);
+                        mt.put("email_from", msg.from);
+                        mt.put("id", ReminderScheduler.emailMeetingId(mt));
+                        if (preview == null) preview = EmailStore.buildHtml(msg);
+                        EmailStore.save(c, mt.optString("id"), "html", preview);
+                        found.put(mt);
+                    }
+                }
+                try { imap.cmd("LOGOUT"); } catch (Exception ignored) { }
+            } finally {
+                imap.close();
+                JSONArray keep = new JSONArray();
+                List<String> all = new ArrayList<>(seen);
+                for (int i = Math.max(0, all.size() - 3000); i < all.size(); i++) keep.put(all.get(i));
+                Prefs.putNow(c, "imap_seen", keep.toString());
+            }
+
+            EmailStore.cleanup(c, 180L * 24 * 3600_000L);
+            addPending(c, found);
+            ReminderScheduler.addMeetings(c, found);
+            Prefs.put(c, "imap_last_scan", String.valueOf(System.currentTimeMillis()));
+            String warn = !useClaude ? "Tiada kunci Claude — hanya jemputan kalendar (.ics) diproses"
+                    : claudeErr != null ? "Claude API: " + claudeErr : "";
+            Prefs.put(c, "imap_last_error", warn);
+            res.put("ok", true);
+            res.put("invites", invites);
+            res.put("warning", warn);
+            res.put("scanned", scanned);
+            res.put("candidates", candidates);
+            res.put("found", found.length());
+            res.put("meetings", found);
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+            Prefs.put(c, "imap_last_error", msg);
+            try {
+                res.put("ok", false);
+                res.put("error", msg);
+            } catch (Exception ignored) { }
+        }
+        return res;
+    }
+
+    static void addPending(Context c, JSONArray found) throws Exception {
+        if (found.length() == 0) return;
+        synchronized (Prefs.LOCK) {
+            JSONArray p = Prefs.arr(c, "pending_meetings");
+            for (int i = 0; i < found.length(); i++) p.put(found.get(i));
+            Prefs.putNow(c, "pending_meetings", p.toString());
+        }
+    }
+
+    private static String q(String s) {
+        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
+    static final class Resp {
+        final List<String> lines = new ArrayList<>();
+        final List<byte[]> literals = new ArrayList<>();
+    }
+
+    /** Klien IMAP4rev1 minimum dengan sokongan literal {n}. */
+    static final class Imap {
+        private final Socket sock;
+        private final BufferedInputStream in;
+        private final OutputStream out;
+        private int tag = 0;
+
+        Imap(String host, int port) throws IOException {
+            if (port == 143) {
+                throw new IOException("Port 143 (tanpa SSL) tidak disokong. Guna port 993 (SSL).");
+            }
+            SSLSocket s = (SSLSocket) SSLSocketFactory.getDefault().createSocket();
+            s.connect(new InetSocketAddress(host, port), 20000);
+            s.setSoTimeout(60000);
+            s.startHandshake();
+            sock = s;
+            in = new BufferedInputStream(s.getInputStream());
+            out = s.getOutputStream();
+            String greet = readLine();
+            if (greet == null || !greet.startsWith("* OK")) throw new IOException("Server IMAP tidak sedia: " + greet);
+        }
+
+        Resp cmd(String command) throws IOException {
+            String t = "A" + (++tag);
+            out.write((t + " " + command + "\r\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            Resp r = new Resp();
+            while (true) {
+                String line = readLine();
+                if (line == null) throw new IOException("Sambungan IMAP terputus");
+                // literal {n}
+                Matcher lm = Pattern.compile("\\{(\\d+)\\}$").matcher(line);
+                while (lm.find()) {
+                    int n = Integer.parseInt(lm.group(1));
+                    byte[] lit = readN(n);
+                    r.literals.add(lit);
+                    String rest = readLine();
+                    line = line + " <lit> " + (rest == null ? "" : rest);
+                    lm = Pattern.compile("\\{(\\d+)\\}$").matcher(rest == null ? "" : rest);
+                }
+                if (line.startsWith(t + " ")) {
+                    String st = line.substring(t.length() + 1);
+                    if (st.startsWith("OK")) return r;
+                    String safe = command.startsWith("LOGIN") ? "LOGIN" : command;
+                    throw new IOException("IMAP " + safe + " gagal: " + st);
+                }
+                r.lines.add(line);
+            }
+        }
+
+        private String readLine() throws IOException {
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            int prev = -1;
+            while (true) {
+                int x = in.read();
+                if (x < 0) return b.size() == 0 ? null : b.toString("ISO-8859-1");
+                if (x == '\n' && prev == '\r') {
+                    byte[] a = b.toByteArray();
+                    return new String(a, 0, a.length - 1, StandardCharsets.ISO_8859_1);
+                }
+                b.write(x);
+                prev = x;
+            }
+        }
+
+        private byte[] readN(int n) throws IOException {
+            byte[] buf = new byte[n];
+            int off = 0;
+            while (off < n) {
+                int r = in.read(buf, off, n - off);
+                if (r < 0) throw new IOException("EOF semasa baca literal");
+                off += r;
+            }
+            return buf;
+        }
+
+        void close() {
+            try { sock.close(); } catch (Exception ignored) { }
+        }
+    }
+}

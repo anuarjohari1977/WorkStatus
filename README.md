@@ -1,0 +1,32 @@
+# Status Kerja v4.0
+
+App Android (pakej `my.fhs.workstatus`) — UI dalam `app/src/main/assets/www`, native Java dalam `app/src/main/java`.
+Tiada kebergantungan pihak ketiga (hanya Android SDK).
+
+## Ciri baharu
+1. **Database CSV Nextcloud** — semua rekod (task + mesyuarat) dalam `status_kerja.csv` di
+   https://box.fhsbatwork.com.my/s/m5QKficRKte2ePg (share mesti *Allow upload and editing*).
+   Data dari link lama (S3TtfL7jjxYDd9B) diimport automatik pada sync pertama.
+2. **Claude API untuk emel** — Tetapan → CLAUDE API (kunci dari console.anthropic.com).
+3. **Jejak mesyuarat dari emel** — IMAP (SSL 993) diimbas berkala; Claude ekstrak tarikh/masa/lokasi.
+   Alternatif: Kongsi emel dari Gmail/Outlook → Status Kerja, atau + → Tampal emel.
+   Peringatan popup + bunyi **1 hari** dan **5 jam** sebelum (juga atas skrin kunci).
+4. **Dashboard & Projek dibahagi dua** — kiri: tugasan; kanan: mesyuarat.
+5. **Tab Analisis** — KPI, aliran mingguan + ramalan, status, projek, beban lead, insights, laporan AI.
+
+## Perubahan v4.0
+- **Projek** hanya memaparkan kerja belum selesai (In Progress / Lewat) dan mesyuarat akan datang.
+- **Tab Siap** kini dua lajur seperti Projek: kiri task siap (Ikut Projek / Lead / Tarikh), kanan mesyuarat selesai.
+- Lajur CSV yang tidak dikenali (cth. data update/gambar dari versi app lain) dikekalkan semasa sync.
+- Paparan mesyuarat dua lajur: kiri butiran, kanan emel asal / screenshot.
+- Jemputan kalendar (.ics) dalam emel: cipta, pinda dan batal mesyuarat secara automatik + agenda oleh Claude.
+
+## Bina APK
+- **GitHub Actions (automatik):** push ke GitHub → tab Actions → artifact / Releases `StatusKerja-v3.0.apk`.
+  Untuk repo, simpan kunci sebagai secret: `KEYSTORE_B64` (= `base64 -w0 keystore/statuskerja.jks`) dan `KS_PASS`
+  (kata laluan dalam `keystore/keystore.properties`).
+- **Android Studio:** Open folder → Build → Build APK(s). Atau `./gradlew assembleRelease`.
+
+## Penting
+- Simpan `keystore/` dengan selamat. Semua versi akan datang mesti ditandatangan dengan kunci ini supaya boleh update tanpa uninstall.
+- Versi lama (v2) ditandatangan dengan kunci berbeza → **uninstall v2 dahulu** sebelum pasang v3 (data selamat dalam CSV Nextcloud dan diimport semula).

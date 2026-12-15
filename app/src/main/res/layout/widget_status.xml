@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="12dp" android:background="@drawable/widget_bg">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="STATUS KERJA" android:textColor="#FF00E5FF" android:textSize="12sp"
+        android:letterSpacing="0.15" android:fontFamily="monospace" android:textStyle="bold" />
+    <TextView android:id="@+id/w_done" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:text="0/0 siap" android:textColor="#FFE6F1FF" android:textSize="18sp" android:textStyle="bold" />
+    <ProgressBar android:id="@+id/w_progress" style="@android:style/Widget.Material.ProgressBar.Horizontal"
+        android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="4dp"
+        android:max="100" android:progress="0" android:progressTint="#FF00E5FF" android:progressBackgroundTint="#FF1B2A4A" />
+    <TextView android:id="@+id/w_late" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginTop="6dp" android:text="Lewat 0 · Due 7h 0" android:textColor="#FFFF2E88" android:textSize="12sp" android:fontFamily="monospace" />
+    <TextView android:id="@+id/w_next" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:text="Tiada mesyuarat" android:textColor="#FFFFB020" android:textSize="12sp"
+        android:maxLines="2" android:ellipsize="end" />
+</LinearLayout>

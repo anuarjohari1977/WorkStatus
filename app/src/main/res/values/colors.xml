@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#FF070B16</color>
+    <color name="bg2">#FF0B1530</color>
+    <color name="cyan">#FF00E5FF</color>
+    <color name="pink">#FFFF2E88</color>
+    <color name="amber">#FFFFB020</color>
+    <color name="text">#FFE6F1FF</color>
+    <color name="dim">#FF8FA3BF</color>
+    <color name="launcher_bg">#FF070B16</color>
+</resources>

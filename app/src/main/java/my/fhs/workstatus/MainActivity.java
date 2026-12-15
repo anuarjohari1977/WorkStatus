@@ -1,0 +1,131 @@
+package my.fhs.workstatus;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.util.Log;
+import android.webkit.ConsoleMessage;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+/** Hos UI (HTML/JS dalam assets/www) + jambatan native. */
+public class MainActivity extends Activity {
+    WebView web;
+    Bridge bridge;
+    private ValueCallback<Uri[]> fileCb;
+    private static final int PICK_IMAGE = 77;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().setStatusBarColor(Color.parseColor("#070B16"));
+        getWindow().setNavigationBarColor(Color.parseColor("#0A1022"));
+        Notifs.ensureChannels(this);
+
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#070B16"));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setTextZoom(100);
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                Log.d("StatusKerjaJS", m.message() + " @" + m.lineNumber());
+                return true;
+            }
+
+            /** <input type=file> — pilih screenshot emel dari galeri */
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("image/*");
+                try {
+                    startActivityForResult(Intent.createChooser(i, "Pilih screenshot emel"), PICK_IMAGE);
+                } catch (Exception e) {
+                    fileCb = null;
+                    return false;
+                }
+                return true;
+            }
+        });
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if ("file".equals(u.getScheme())) return false;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, u));
+                } catch (Exception ignored) { }
+                return true;
+            }
+        });
+        setContentView(web);
+        bridge = new Bridge(this, web);
+        web.addJavascriptInterface(bridge, "Android");
+        handleIntent(getIntent());
+        web.loadUrl("file:///android_asset/www/index.html");
+
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 11);
+        }
+        EmailJobService.schedule(this);
+    }
+
+    private void handleIntent(Intent i) {
+        if (i == null) return;
+        if (Intent.ACTION_SEND.equals(i.getAction())) {
+            String sub = i.getStringExtra(Intent.EXTRA_SUBJECT);
+            CharSequence txt = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            String all = (sub == null ? "" : "SUBJEK: " + sub + "\n\n") + (txt == null ? "" : txt.toString());
+            if (!all.trim().isEmpty()) bridge.sharedText = all;
+        }
+        String mid = i.getStringExtra("open_meeting");
+        if (mid != null) bridge.launchMeeting = mid;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIntent(intent);
+        web.evaluateJavascript("window.__onIntent && window.__onIntent()", null);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == PICK_IMAGE && fileCb != null) {
+            Uri u = (res == RESULT_OK && data != null) ? data.getData() : null;
+            fileCb.onReceiveValue(u == null ? null : new Uri[]{u});
+            fileCb = null;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.evaluateJavascript("window.__onResume && window.__onResume()", null);
+    }
+
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript("(window.__onBack && window.__onBack()) ? '1' : '0'", v -> {
+            if (v == null || !v.contains("1")) MainActivity.super.onBackPressed();
+        });
+    }
+}
