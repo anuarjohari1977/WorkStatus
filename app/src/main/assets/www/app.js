@@ -65,14 +65,14 @@ function countdown(ms) {
 
 /* ================= CSV ================= */
 const COLS = ['id', 'project', 'subproject', 'title', 'lead', 'start_date', 'due_date', 'status', 'notes', 'remark', 'done_date', 'updated', 'deleted',
-  'type', 'meeting_time', 'end_time', 'location', 'source', 'email_ref', 'ics_uid', 'ics_seq', 'skip'];
+  'type', 'meeting_time', 'end_time', 'location', 'source', 'email_ref', 'ics_uid', 'ics_seq', 'skip', 'sk_updates'];
 const ALIAS = {
   id: ['id'], project: ['project', 'projek', 'projects'], subproject: ['subproject', 'subprojek', 'sub', 'sub project', 'kategori'],
   title: ['title', 'tugasan', 'task', 'tajuk'], lead: ['lead', 'leads', 'pic'], start_date: ['start_date', 'start', 'tarikh_mula', 'tarikh mula', 'mula'],
   due_date: ['due_date', 'due', 'tarikh_due', 'tarikh due'], status: ['status'], notes: ['notes', 'note', 'noted', 'catatan'],
   remark: ['remark', 'remarks'], done_date: ['done_date', 'tarikh_siap', 'tarikh siap'], updated: ['updated'], deleted: ['deleted'],
   type: ['type', 'jenis'], meeting_time: ['meeting_time', 'masa', 'time', 'start_time', 'masa_mula'], end_time: ['end_time', 'masa_tamat'],
-  location: ['location', 'lokasi', 'tempat'], source: ['source', 'sumber'], email_ref: ['email_ref'], ics_uid: ['ics_uid'], ics_seq: ['ics_seq'], skip: ['skip', 'tidak_terlibat'],
+  location: ['location', 'lokasi', 'tempat'], source: ['source', 'sumber'], email_ref: ['email_ref'], ics_uid: ['ics_uid'], ics_seq: ['ics_seq'], skip: ['skip', 'tidak_terlibat'], sk_updates: ['sk_updates'],
 };
 function csvRows(text) {
   text = String(text || '').replace(/^﻿/, '');
@@ -108,6 +108,7 @@ function parseCsv(text) {
       deleted: /^(1|true|ya|yes)$/i.test(g('deleted')) ? 1 : 0, type: /meet|mesyuarat/i.test(g('type')) ? 'meeting' : 'task',
       meeting_time: normTime(g('meeting_time')), end_time: normTime(g('end_time')), location: g('location'), source: g('source'), email_ref: g('email_ref'),
       ics_uid: g('ics_uid'), ics_seq: +g('ics_seq') || 0, skip: /^(1|true|ya|yes)$/i.test(g('skip')) ? 1 : 0,
+      sk_updates: (() => { try { const v = JSON.parse(g('sk_updates') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } })(),
     };
     // lajur lain (cth. update/gambar dari versi app lain) disimpan utuh dan ditulis semula
     if (extraCols.length) { t._x = {}; for (const c of extraCols) t._x[c.h] = r[c.i] == null ? '' : r[c.i]; }
@@ -119,7 +120,8 @@ function toCsv(list) {
   const q = v => { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   const sorted = [...list].sort((a, b) => String(a.id).localeCompare(String(b.id)));
   const extra = []; for (const t of sorted) if (t._x) for (const k in t._x) if (!extra.includes(k) && !COLS.includes(k)) extra.push(k);
-  const row = t => COLS.map(c => q(t[c])).concat(extra.map(k => q(t._x ? t._x[k] : ''))).join(',');
+  const val = (t, c) => c === 'sk_updates' ? (Array.isArray(t.sk_updates) && t.sk_updates.length ? JSON.stringify(t.sk_updates) : '') : t[c];
+  const row = t => COLS.map(c => q(val(t, c))).concat(extra.map(k => q(t._x ? t._x[k] : ''))).join(',');
   return '\uFEFF' + COLS.concat(extra.map(q)).join(',') + '\r\n' + sorted.map(row).join('\r\n') + '\r\n';
 }
 
@@ -290,6 +292,7 @@ async function sync(manual) {
     setSyncLine('', `☁ Sync OK ${hm(Date.now())}`);
     if (manual) toast('Sync berjaya');
     scheduleNative(); render(); debounceCal();
+    setTimeout(flushUploads, 1000);
   } catch (e) {
     P.set('last_sync_err', e.message);
     setSyncLine('err', `☁ Sync gagal: ${e.message}`);
@@ -541,6 +544,7 @@ function taskCard(t) {
     <div class="dates">${dmy(t.start_date)} &nbsp;→&nbsp; ${dmy(t.due_date)}${isDone(t) && t.done_date ? ` · SIAP: ${dmy(t.done_date)}` : ''}</div>
     ${t.notes ? `<div class="note">Noted: ${esc(t.notes)}</div>` : ''}
     ${t.remark ? `<div class="rem">Remark: ${esc(t.remark)}</div>` : ''}
+    ${updSummary(t)}
     ${pillFor(st)}
   </div>`;
 }
@@ -556,6 +560,7 @@ function mtgCard(m) {
     ${m.project && m.project !== 'MESYUARAT' ? `<div class="rem">Projek: ${esc(m.project)}</div>` : ''}
     ${m.notes ? `<div class="agenda"><b>AGENDA</b>${esc(m.notes)}</div>` : ''}
     ${!past && !m.skip ? `<div class="bells"><span class="bell ${at - 864e5 > Date.now() ? 'on' : ''}">🔔 1 hari</span><span class="bell ${at - 5 * 3600e3 > Date.now() ? 'on' : ''}">🔔 5 jam</span></div>` : ''}
+    ${updSummary(m)}
     ${pill}
   </div>`;
 }
@@ -841,7 +846,7 @@ function bindSugg(sh) { sh.querySelectorAll('[data-sg]').forEach(b => b.onclick 
 
 function openTaskEditor(t) {
   const isNew = !t; t = t || { id: newId(), type: 'task', status: 'IN_PROGRESS', start_date: T0(), due_date: '' };
-  openSheet(isNew ? 'TASK BARU' : 'EDIT TASK', `
+  openSheet(isNew ? 'TASK BARU' : 'EDIT TASK', `<div class="mgrid"><div class="mleft">
     <div class="fld"><label>1. Projek *</label><input id="f_project" value="${esc(t.project)}">${suggest('project', 'f_project')}</div>
     <div class="fld"><label>2. Subprojek</label><input id="f_sub" value="${esc(t.subproject)}">${suggest('subproject', 'f_sub')}</div>
     <div class="fld"><label>Tugasan / Task *</label><input id="f_title" value="${esc(t.title)}"></div>
@@ -852,9 +857,11 @@ function openTaskEditor(t) {
     <div class="fld"><label>5. Remark</label><textarea id="f_remark" style="min-height:60px">${esc(t.remark)}</textarea></div>
     <div class="fld"><label>6. Status</label><div class="seg"><button type="button" class="btn ${t.status !== 'DONE' ? 'amb' : ''}" data-st="IN_PROGRESS">In Progress</button><button type="button" class="btn ${t.status === 'DONE' ? 'pri' : ''}" data-st="DONE">Done</button></div></div>
     <div class="status-err" id="f_err"></div>
-    <div class="actions">${isNew ? '' : '<button class="btn red" id="f_del">Padam</button>'}<span class="sp"></span><button class="btn ghost" id="f_cancel">Batal</button><button class="btn pri" id="f_save">${isNew ? 'Tambah' : 'Simpan'}</button></div>`,
+    <div class="actions">${isNew ? '' : '<button class="btn red" id="f_del">Padam</button>'}<span class="sp"></span><button class="btn ghost" id="f_cancel">Batal</button><button class="btn pri" id="f_save">${isNew ? 'Tambah' : 'Simpan'}</button></div>
+    </div><div class="eprev"><div class="ephead"><span class="updtab on">📝 NOTES / UPDATE</span></div>${updPane()}</div></div>`,
     (sh, close) => {
       let st = t.status; bindSugg(sh);
+      mountUpdates(sh, t, isNew);
       sh.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { st = b.dataset.st; sh.querySelectorAll('[data-st]').forEach(x => x.className = 'btn ' + (x.dataset.st === st ? (st === 'DONE' ? 'pri' : 'amb') : '')); });
       sh.querySelector('#f_cancel').onclick = close;
       const del = sh.querySelector('#f_del'); if (del) del.onclick = () => { if (del.dataset.c) { removeRec(t.id); close(); toast('Task dipadam'); } else { del.dataset.c = 1; del.textContent = 'Sahkan padam?'; } };
@@ -865,7 +872,7 @@ function openTaskEditor(t) {
           notes: sh.querySelector('#f_notes').value, remark: sh.querySelector('#f_remark').value, status: st, done_date: st === 'DONE' ? (t.done_date || T0()) : '', deleted: 0, source: t.source || 'manual' });
         close(); toast(isNew ? 'Task ditambah' : 'Task disimpan');
       };
-    });
+    }, 'wide');
 }
 function openMeetingEditor(m) {
   const isNew = !m; m = m || { id: newId(), type: 'meeting', status: 'IN_PROGRESS', start_date: addDays(T0(), 1), meeting_time: '10:00', project: '' };
@@ -897,6 +904,8 @@ function openMeetingEditor(m) {
     (sh, close) => {
       let st = m.status; bindSugg(sh);
       mountPreview(sh, m.id);
+      sh.querySelectorAll('[data-pv]').forEach(x => x.classList.remove('on'));
+      mountUpdates(sh, m, isNew);
       const upd = () => sh.querySelector('#m_rem').innerHTML = remindTxt(); upd();
       sh.querySelector('#m_date').onchange = upd; sh.querySelector('#m_time').onchange = upd;
       sh.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { st = b.dataset.st; sh.querySelectorAll('[data-st]').forEach(x => x.className = 'btn ' + (x.dataset.st === st ? (st === 'DONE' ? 'pri' : 'amb') : '')); });
@@ -920,6 +929,221 @@ function openMeetingEditor(m) {
     }, 'wide');
 }
 
+/* ================= NOTES / UPDATE (mesyuarat & tugasan) ================= */
+const ups = r => Array.isArray(r.sk_updates) ? r.sk_updates : [];
+function updSummary(r) {
+  const u = ups(r); if (!u.length) return '';
+  const imgs = u.reduce((a, x) => a + (x.imgs || []).length, 0), last = u.map(x => x.date).sort().pop();
+  return `<div class="updsum">📝 ${u.length} update${imgs ? ` · 🖼 ${imgs} gambar` : ''} · terkini ${dmy(last)}</div>`;
+}
+/* gambar: setempat + folder share Nextcloud (StatusKerja_img_<nama>.jpg) */
+const cloudImgName = n => 'StatusKerja_img_' + n;
+function imgTarget() {
+  try { const c = cfg(), key = P.get('cloud_target_' + c.url); if (!key) return null; const t = targets(c).find(x => x.key === key); return t && !t.file ? t : null; } catch (e) { return null; }
+}
+const imgUrl = (t, name) => t.url.replace(/[^/]*$/, encodeURIComponent(cloudImgName(name)));
+async function getImg(name) {
+  if (!N) return localStorage.getItem('sk_img_' + name) || '';
+  const d = N.loadImage(name); if (d) return d;
+  const t = imgTarget(); if (!t) return '';
+  const r = await nAsync('downloadImage', imgUrl(t, name), hdr(t), name);
+  return r.status === 200 ? N.loadImage(name) : '';
+}
+function putImg(name, dataUrl) {
+  if (N) N.saveImage(name, dataUrl); else { try { localStorage.setItem('sk_img_' + name, dataUrl); } catch (e) { } }
+  const q = JSON.parse(P.get('img_upq') || '[]'); q.push(name); P.set('img_upq', JSON.stringify(q));
+}
+let flushing = false;
+async function flushUploads() {
+  if (!N || flushing) return; const t = imgTarget(); if (!t) return;
+  flushing = true;
+  const q = JSON.parse(P.get('img_upq') || '[]'), left = [];
+  for (const n of q) {
+    if (!N.hasImage(n)) continue;
+    const r = await nAsync('uploadImage', imgUrl(t, n), hdr(t), n);
+    if (!(r.status >= 200 && r.status < 300)) left.push(n);
+  }
+  P.set('img_upq', JSON.stringify([...new Set(left.concat(JSON.parse(P.get('img_upq') || '[]').filter(n => !q.includes(n))))]));
+  flushing = false;
+}
+/* mampatkan foto; mod "scan" = dokumen hitam-putih berkontras tinggi */
+function processImage(file, scan) {
+  return new Promise((res, rej) => {
+    const rd = new FileReader();
+    rd.onerror = rej;
+    rd.onload = () => {
+      const im = new Image();
+      im.onerror = rej;
+      im.onload = () => {
+        const max = scan ? 2000 : 1600, sc = Math.min(1, max / Math.max(im.width, im.height));
+        const cv = document.createElement('canvas'); cv.width = Math.round(im.width * sc); cv.height = Math.round(im.height * sc);
+        const g = cv.getContext('2d'); g.drawImage(im, 0, 0, cv.width, cv.height);
+        if (scan) {
+          const d = g.getImageData(0, 0, cv.width, cv.height), px = d.data, hist = new Uint32Array(256);
+          for (let i = 0; i < px.length; i += 4) { const y = (px[i] * 299 + px[i + 1] * 587 + px[i + 2] * 114) / 1000 | 0; px[i] = y; hist[y]++; }
+          const n = px.length / 4; let acc = 0, lo = 0, hi = 255;
+          for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > n * 0.03) { lo = v; break; } }
+          acc = 0; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > n * 0.25) { hi = v; break; } }
+          const span = Math.max(16, hi - lo);
+          for (let i = 0; i < px.length; i += 4) {
+            let v = (px[i] - lo) * 255 / span; v = v < 0 ? 0 : v > 255 ? 255 : v;
+            v = 255 * Math.pow(v / 255, 1.6); px[i] = px[i + 1] = px[i + 2] = v;
+          }
+          g.putImageData(d, 0, 0);
+        }
+        res(cv.toDataURL('image/jpeg', scan ? 0.85 : 0.8));
+      };
+      im.src = rd.result;
+    };
+    rd.readAsDataURL(file);
+  });
+}
+function updPane() {
+  return `<div class="updpane" id="upd_pane">
+    <div class="updlist" id="upd_list"></div>
+    <div class="updadd">
+      <div class="updh">TAMBAH UPDATE</div>
+      <label class="datechip">Tarikh: <span id="upd_dl">${dmy(T0())}</span><input type="date" id="upd_date" value="${T0()}"></label>
+      <textarea id="upd_text" placeholder="Tulis notes / update…"></textarea>
+      <div class="updpend" id="upd_pend"></div>
+      <div class="g2"><label class="btn ob">📷 Ambil Gambar<input type="file" accept="image/*" capture="environment" id="upd_cam" hidden></label>
+        <label class="btn ob">📄 Scan Dokumen<input type="file" accept="image/*" capture="environment" id="upd_scan" hidden></label></div>
+      <label class="linkbtn">🖼 Pilih dari galeri<input type="file" accept="image/*" multiple id="upd_gal" hidden></label>
+      <button type="button" class="btn savebig" id="upd_save">SIMPAN UPDATE</button>
+      <div class="status-err" id="upd_err"></div>
+    </div>
+    <div class="updfoot"><button type="button" class="btn fcyan" id="upd_pdf">⬇ PDF</button><button type="button" class="btn fgreen" id="upd_share">↗ SHARE</button><button type="button" class="btn fpink" id="upd_rep">📄 LAPORAN</button></div>
+  </div>`;
+}
+function viewImage(src) {
+  const el = document.createElement('div'); el.className = 'imgview';
+  el.innerHTML = `<img src="${src}"><button class="x">×</button>`;
+  el.onclick = () => el.remove();
+  $('#popups').appendChild(el);
+}
+function mountUpdates(sh, r, isNew) {
+  const kind = r.type === 'meeting' ? 'mesyuarat' : 'tugasan';
+  sh.querySelector('#upd_text').placeholder = `Tulis notes / update ${kind}…`;
+  let pend = [];
+  const list = sh.querySelector('#upd_list');
+  const drawList = () => {
+    const u = ups(r).map((x, i) => ({ ...x, _i: i })).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.at || 0) - (b.at || 0));
+    list.innerHTML = u.length ? u.map((x, n) => `<div class="upditem">
+        <div class="uh"><b>UPDATE ${n + 1} · ${dmy(x.date)}</b><button type="button" class="udel" data-del="${esc(x.id)}" title="Padam update">🗑</button></div>
+        ${x.text ? `<div class="ut">${esc(x.text)}</div>` : ''}
+        ${(x.imgs || []).length ? `<div class="uimgs">${x.imgs.map(nm => `<img data-img="${esc(nm)}" alt="">`).join('')}</div>` : ''}
+      </div>`).join('') : `<div class="updempty">Belum ada update. Tambah nota & gambar di bawah.</div>`;
+    list.querySelectorAll('img[data-img]').forEach(im => {
+      getImg(im.dataset.img).then(d => { if (d) { im.src = d; im.onclick = () => viewImage(d); } else im.classList.add('missing'); });
+    });
+    list.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+      if (!b.dataset.c) { b.dataset.c = 1; b.textContent = 'Padam?'; b.classList.add('confirm'); return; }
+      r.sk_updates = ups(r).filter(x => x.id !== b.dataset.del);
+      if (!isNew) upsert({ ...r }); drawList(); toast('Update dipadam');
+    });
+  };
+  const drawPend = () => {
+    const box = sh.querySelector('#upd_pend');
+    box.innerHTML = pend.map((p, i) => `<div class="pthumb"><img src="${p.d}"><button type="button" data-rm="${i}">×</button>${p.scan ? '<span>SCAN</span>' : ''}</div>`).join('');
+    box.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { pend.splice(+b.dataset.rm, 1); drawPend(); });
+  };
+  const add = scan => async e => {
+    const files = [...(e.target.files || [])]; e.target.value = '';
+    for (const f of files) { try { pend.push({ d: await processImage(f, scan), scan }); } catch (er) { toast('Gagal baca gambar'); } }
+    drawPend();
+  };
+  sh.querySelector('#upd_cam').onchange = add(false);
+  sh.querySelector('#upd_scan').onchange = add(true);
+  sh.querySelector('#upd_gal').onchange = add(false);
+  const dIn = sh.querySelector('#upd_date');
+  dIn.onchange = () => { sh.querySelector('#upd_dl').textContent = dmy(dIn.value || T0()); };
+  sh.querySelector('#upd_save').onclick = () => {
+    const text = sh.querySelector('#upd_text').value.trim();
+    if (!text && !pend.length) { sh.querySelector('#upd_err').textContent = 'Tulis nota atau tambah gambar dahulu.'; return; }
+    sh.querySelector('#upd_err').textContent = '';
+    const uid = newId(), imgs = pend.map((p, i) => { const nm = `${r.id}_${uid}_${i}.jpg`.replace(/[^A-Za-z0-9_.-]/g, '_'); putImg(nm, p.d); return nm; });
+    r.sk_updates = [...ups(r), { id: uid, date: dIn.value || T0(), text, imgs, at: Date.now() }];
+    if (!isNew) upsert({ ...r });
+    pend = []; drawPend(); sh.querySelector('#upd_text').value = '';
+    drawList(); list.scrollTop = list.scrollHeight;
+    toast(isNew ? 'Update ditambah — tekan Tambah/Simpan untuk simpan rekod' : 'Update disimpan');
+    if (!isNew) setTimeout(flushUploads, 2500);
+  };
+  sh.querySelector('#upd_pdf').onclick = () => exportPdf(r);
+  sh.querySelector('#upd_share').onclick = () => shareRecord(r);
+  sh.querySelector('#upd_rep').onclick = () => makeReport(r);
+  drawList();
+}
+function recordText(r) {
+  const isM = r.type === 'meeting', L = [];
+  L.push(`${isM ? 'MESYUARAT' : 'TUGASAN'}: ${r.title}`);
+  if (r.project && r.project !== 'MESYUARAT') L.push(`Projek: ${r.project}${r.subproject && r.subproject !== 'MESYUARAT' ? ' › ' + r.subproject : ''}`);
+  if (isM) { L.push(`Tarikh: ${dmy(r.start_date)} ${r.meeting_time || ''}${r.end_time ? '–' + r.end_time : ''}`); if (r.location) L.push(`Lokasi: ${r.location}`); if (r.lead) L.push(`Pengerusi: ${r.lead}`); }
+  else { L.push(`Tempoh: ${dmy(r.start_date)} → ${dmy(r.due_date)}`); if (r.lead) L.push(`Lead: ${r.lead}`); L.push(`Status: ${isDone(r) ? 'DONE' + (r.done_date ? ' (' + dmy(r.done_date) + ')' : '') : isLate(r) ? 'LEWAT' : 'IN PROGRESS'}`); }
+  if (r.notes) L.push('', isM ? 'Agenda / Nota:' : 'Noted:', r.notes);
+  const u = ups(r).slice().sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  if (u.length) { L.push('', 'UPDATE:'); u.forEach((x, i) => L.push(`${i + 1}. [${dmy(x.date)}] ${x.text || ''}${(x.imgs || []).length ? ` (${x.imgs.length} gambar)` : ''}`)); }
+  return L.join('\n');
+}
+function shareRecord(r) {
+  const t = recordText(r);
+  if (N) N.share(r.title, t); else { navigator.clipboard && navigator.clipboard.writeText(t); toast('Disalin'); }
+}
+async function reportHtml(r, reportText) {
+  const u = ups(r).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')), isM = r.type === 'meeting';
+  const rows = isM
+    ? [['Tarikh', `${HARI[new Date(mAt(r)).getDay()]}, ${dmy(r.start_date)}`], ['Masa', `${r.meeting_time || '-'}${r.end_time ? ' – ' + r.end_time : ''}`], ['Lokasi', r.location], ['Pengerusi', r.lead], ['Projek', r.project !== 'MESYUARAT' ? r.project : '']]
+    : [['Projek', r.project], ['Subprojek', r.subproject], ['Lead', r.lead], ['Tempoh', `${dmy(r.start_date)} → ${dmy(r.due_date)}`], ['Status', isDone(r) ? 'DONE' : isLate(r) ? 'LEWAT' : 'IN PROGRESS']];
+  let ub = '';
+  for (let i = 0; i < u.length; i++) {
+    const x = u[i]; let im = '';
+    for (const nm of x.imgs || []) { const d = await getImg(nm); if (d) im += `<img src="${d}">`; }
+    ub += `<div class="u"><h3>Update ${i + 1} · ${dmy(x.date)}</h3>${x.text ? `<p>${esc(x.text)}</p>` : ''}${im ? `<div class="im">${im}</div>` : ''}</div>`;
+  }
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+    body{font-family:Roboto,Arial,sans-serif;color:#1d2430;margin:28px;font-size:12.5pt}
+    .hd{border-bottom:3px solid #00A3C4;padding-bottom:10px;margin-bottom:16px}.hd small{color:#00809A;letter-spacing:.2em;font-size:9pt}
+    h1{font-size:18pt;margin:4px 0 0}table{border-collapse:collapse;width:100%;margin:8px 0 16px}td{border:1px solid #d5dbe3;padding:6px 9px;vertical-align:top}td:first-child{width:24%;background:#f3f6f9;font-weight:600}
+    h2{font-size:13pt;color:#00809A;border-bottom:1px solid #d5dbe3;padding-bottom:4px;margin-top:20px}p,.pre{white-space:pre-wrap;line-height:1.5;margin:4px 0}
+    .u{page-break-inside:avoid;margin:10px 0 16px}.u h3{font-size:11.5pt;margin:0 0 4px;color:#a26b00}.im{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.im img{width:48%;border:1px solid #d5dbe3;border-radius:4px}
+    .ft{margin-top:24px;font-size:9pt;color:#7a8696;border-top:1px solid #d5dbe3;padding-top:6px}</style></head><body>
+    <div class="hd"><small>STATUS KERJA · ${isM ? 'LAPORAN MESYUARAT' : 'LAPORAN TUGASAN'}</small><h1>${esc(r.title)}</h1></div>
+    <table>${rows.filter(x => x[1]).map(x => `<tr><td>${x[0]}</td><td>${esc(x[1])}</td></tr>`).join('')}</table>
+    ${reportText ? `<h2>Laporan</h2><div class="pre">${esc(reportText)}</div>` : ''}
+    ${r.notes ? `<h2>${isM ? 'Agenda / Nota' : 'Noted'}</h2><div class="pre">${esc(r.notes)}</div>` : ''}
+    ${u.length ? `<h2>Update (${u.length})</h2>${ub}` : ''}
+    <div class="ft">Dijana oleh Status Kerja pada ${dmy(T0())} ${hm(Date.now())}</div></body></html>`;
+}
+async function exportPdf(r, reportText) {
+  toast('Menyediakan PDF…');
+  const html = await reportHtml(r, reportText);
+  if (N && N.printHtml) N.printHtml((r.type === 'meeting' ? 'Mesyuarat ' : 'Tugasan ') + r.title, html);
+  else { const w = window.open(''); if (w) { w.document.write(html); w.document.close(); } }
+}
+async function makeReport(r) {
+  const isM = r.type === 'meeting';
+  let close2 = openSheet('LAPORAN · CLAUDE', `<div class="note">Menjana laporan ${isM ? 'mesyuarat' : 'tugasan'} daripada butiran & semua update…</div><div class="empty">⏳</div>`, null);
+  const res = await nAsync('claude', 'Anda pegawai PMO. Tulis dalam Bahasa Melayu formal, teks biasa tanpa markdown (guna • untuk poin).',
+    `Tulis ${isM ? 'LAPORAN MESYUARAT / MINIT RINGKAS' : 'LAPORAN KEMAJUAN TUGASAN'} berdasarkan maklumat di bawah. Struktur: 1) Ringkasan, 2) Perkara / kemajuan utama mengikut tarikh, 3) Isu & risiko, 4) Tindakan susulan (siapa/bila jika ada). Jangan reka fakta yang tiada.\n\n${recordText(r)}`, 1500);
+  close2();
+  if (!res.ok) { toast('Gagal jana laporan: ' + res.error, 5000); return; }
+  openSheet('LAPORAN · CLAUDE', `
+    <div class="fld"><textarea id="rp_text" style="min-height:52vh;font-size:14.5px;line-height:1.55">${esc(res.text.trim())}</textarea></div>
+    <div class="actions"><button class="btn" id="rp_copy">Salin</button><button class="btn" id="rp_share">↗ Kongsi</button><button class="btn" id="rp_pdf">⬇ PDF (dengan gambar)</button><span class="sp"></span><button class="btn amb" id="rp_save">Simpan sebagai update</button></div>`,
+    (sh, close) => {
+      const txt = () => sh.querySelector('#rp_text').value;
+      sh.querySelector('#rp_copy').onclick = () => { try { navigator.clipboard.writeText(txt()); toast('Disalin'); } catch (e) { toast('Tidak dapat salin'); } };
+      sh.querySelector('#rp_share').onclick = () => { if (N) N.share('Laporan: ' + r.title, txt()); };
+      sh.querySelector('#rp_pdf').onclick = () => exportPdf(r, txt());
+      sh.querySelector('#rp_save').onclick = () => {
+        const cur = DB.find(x => x.id === r.id) || r;
+        cur.sk_updates = [...ups(cur), { id: newId(), date: T0(), text: 'LAPORAN\n' + txt(), imgs: [], at: Date.now() }];
+        r.sk_updates = cur.sk_updates; upsert({ ...cur }); close(); toast('Laporan disimpan sebagai update');
+        const s2 = document.querySelectorAll('.sheet'); const top = s2[s2.length - 1]; if (top && top.querySelector('#upd_list')) top.querySelector('#rt_upd') ? top.querySelector('#rt_upd').click() : null;
+      };
+    }, 'wide');
+}
+
 /* ---------- Paparan emel asal (kanan) ---------- */
 function getPreview(id) {
   if (N && N.getEmailPreview) { try { return JSON.parse(N.getEmailPreview(id)); } catch (e) { return {}; } }
@@ -937,11 +1161,12 @@ function textEmailHtml(text, subject) {
 }
 function previewPanel() {
   return `<div class="eprev">
-    <div class="ephead"><span class="ttl">✉ EMEL ASAL</span>
+    <div class="ephead"><button type="button" class="updtab on" id="rt_upd">📝 NOTES / UPDATE</button><span class="sp"></span>
       <div class="pvtabs"><button type="button" data-pv="email">Emel</button><button type="button" data-pv="img">Screenshot</button></div></div>
-    <div class="epbody" id="pv_body"></div>
+    ${updPane()}
+    <div id="pv_wrap" class="hidden"><div class="epbody" id="pv_body"></div>
     <div class="epfoot"><label class="btn ghost">📷 Tambah screenshot<input type="file" accept="image/*" id="pv_file" hidden></label>
-      <button type="button" class="btn ghost" id="pv_del">Buang screenshot</button><span class="sp"></span><span class="pvhint" id="pv_hint"></span></div>
+      <button type="button" class="btn ghost" id="pv_del">Buang screenshot</button><span class="sp"></span><span class="pvhint" id="pv_hint"></span></div></div>
   </div>`;
 }
 function mountPreview(sh, id) {
@@ -966,7 +1191,9 @@ function mountPreview(sh, id) {
         : 'Tiada salinan emel untuk mesyuarat ini.<br>Mesyuarat yang dikesan dari imbasan emel akan memaparkan emel asal di sini.<br><br>Untuk mesyuarat lama, tekan ⚙ Tetapan → <b>Imbas semula semua</b>, atau tambah screenshot.'}</div>`;
     }
   };
-  sh.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => { mode = b.dataset.pv; draw(); });
+  const showPv = on => { sh.querySelector('#pv_wrap').classList.toggle('hidden', !on); sh.querySelector('#upd_pane').classList.toggle('hidden', on); sh.querySelector('#rt_upd').classList.toggle('on', !on); };
+  sh.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => { mode = b.dataset.pv; showPv(true); draw(); });
+  sh.querySelector('#rt_upd').onclick = () => { showPv(false); sh.querySelectorAll('[data-pv]').forEach(x => x.classList.remove('on')); };
   sh.querySelector('#pv_file').onchange = e => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
     const rd = new FileReader();
@@ -985,6 +1212,7 @@ function mountPreview(sh, id) {
   };
   sh.querySelector('#pv_del').onclick = () => { savePreview(id, 'img', ''); pv.img = ''; mode = 'email'; draw(); };
   draw();
+  sh.querySelectorAll('[data-pv]').forEach(x => x.classList.remove('on'));
 }
 function openPasteEmail(prefill, auto) {
   openSheet('EMEL → MESYUARAT', `

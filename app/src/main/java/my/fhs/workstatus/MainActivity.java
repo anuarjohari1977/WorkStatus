@@ -2,7 +2,10 @@ package my.fhs.workstatus;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.provider.MediaStore;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -22,6 +25,7 @@ public class MainActivity extends Activity {
     WebView web;
     Bridge bridge;
     private ValueCallback<Uri[]> fileCb;
+    private Uri cameraUri;
     private static final int PICK_IMAGE = 77;
 
     @Override
@@ -50,11 +54,26 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
                 if (fileCb != null) fileCb.onReceiveValue(null);
                 fileCb = cb;
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("image/*");
+                cameraUri = null;
+                Intent i;
+                if (params.isCaptureEnabled() && Build.VERSION.SDK_INT >= 29) {
+                    // <input capture> : buka kamera, gambar disimpan ke Pictures/StatusKerja
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.MediaColumns.DISPLAY_NAME, "StatusKerja_" + System.currentTimeMillis() + ".jpg");
+                    cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+                    cv.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/StatusKerja");
+                    cameraUri = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+                    i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                    i.putExtra(MediaStore.EXTRA_OUTPUT, cameraUri);
+                } else {
+                    i = new Intent(Intent.ACTION_GET_CONTENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("image/*");
+                    if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    i = Intent.createChooser(i, "Pilih gambar");
+                }
                 try {
-                    startActivityForResult(Intent.createChooser(i, "Pilih screenshot emel"), PICK_IMAGE);
+                    startActivityForResult(i, PICK_IMAGE);
                 } catch (Exception e) {
                     fileCb = null;
                     return false;
@@ -121,9 +140,20 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == PICK_IMAGE && fileCb != null) {
-            Uri u = (res == RESULT_OK && data != null) ? data.getData() : null;
-            fileCb.onReceiveValue(u == null ? null : new Uri[]{u});
+            Uri[] out = null;
+            if (res == RESULT_OK) {
+                if (cameraUri != null) out = new Uri[]{cameraUri};
+                else if (data != null && data.getClipData() != null) {
+                    ClipData cd = data.getClipData();
+                    out = new Uri[cd.getItemCount()];
+                    for (int k = 0; k < out.length; k++) out[k] = cd.getItemAt(k).getUri();
+                } else if (data != null && data.getData() != null) out = new Uri[]{data.getData()};
+            } else if (cameraUri != null) {
+                try { getContentResolver().delete(cameraUri, null, null); } catch (Exception ignored) { }
+            }
+            fileCb.onReceiveValue(out);
             fileCb = null;
+            cameraUri = null;
         }
     }
 

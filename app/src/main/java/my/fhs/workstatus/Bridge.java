@@ -253,6 +253,65 @@ public class Bridge {
         });
     }
 
+    // ---------- Gambar Notes/Update ----------
+    @JavascriptInterface
+    public boolean saveImage(String name, String dataUrl) {
+        return ImageStore.save(act, name, dataUrl);
+    }
+
+    @JavascriptInterface
+    public String loadImage(String name) {
+        return ImageStore.load(act, name);
+    }
+
+    @JavascriptInterface
+    public boolean hasImage(String name) {
+        return ImageStore.has(act, name);
+    }
+
+    @JavascriptInterface
+    public void uploadImage(int id, String url, String headersJson, String name) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try {
+                r.put("status", ImageStore.upload(act, url, new JSONObject(headersJson), name));
+            } catch (Exception e) { /* status 0 */ }
+            cb(id, r);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void downloadImage(int id, String url, String headersJson, String name) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try {
+                r.put("status", ImageStore.download(act, url, new JSONObject(headersJson), name));
+            } catch (Exception e) { /* status 0 */ }
+            cb(id, r);
+        }).start();
+    }
+
+    // ---------- PDF (cetak / Simpan sebagai PDF) ----------
+    private WebView printView;
+
+    @JavascriptInterface
+    public void printHtml(String title, String html) {
+        act.runOnUiThread(() -> {
+            WebView pv = new WebView(act);
+            printView = pv; // kekalkan rujukan sehingga cetakan siap
+            pv.setWebViewClient(new android.webkit.WebViewClient() {
+                @Override
+                public void onPageFinished(WebView v, String url) {
+                    android.print.PrintManager pm = (android.print.PrintManager) act.getSystemService(Context.PRINT_SERVICE);
+                    String job = title.replaceAll("[^A-Za-z0-9 _-]", "").trim();
+                    pm.print(job.isEmpty() ? "StatusKerja" : job, v.createPrintDocumentAdapter(job.isEmpty() ? "StatusKerja" : job),
+                            new android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build());
+                }
+            });
+            pv.loadDataWithBaseURL("file:///android_asset/www/", html, "text/html", "utf-8", null);
+        });
+    }
+
     // ---------- Kemas kini app ----------
     @JavascriptInterface
     public void checkUpdate(int id) {
