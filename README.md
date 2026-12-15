@@ -14,6 +14,10 @@ Tiada kebergantungan pihak ketiga (hanya Android SDK).
 4. **Dashboard & Projek dibahagi dua** — kiri: tugasan; kanan: mesyuarat.
 5. **Tab Analisis** — KPI, aliran mingguan + ramalan, status, projek, beban lead, insights, laporan AI.
 
+## Perubahan v4.2
+- **Kemas kini automatik**: app semak GitHub Releases setiap 6 jam (dan bila dibuka), muat turun APK dan pasang terus atas versi sedia ada — **tanpa uninstall**, data kekal.
+- CI: versionCode automatik (1000 + nombor binaan); binaan gagal jika kunci tetap tiada (elak APK yang memerlukan uninstall).
+
 ## Perubahan v4.1
 - **Kalendar Android**: mesyuarat & task dipapar dalam app Kalendar telefon/tablet (kalendar khas "Status Kerja" atau akaun Google pilihan). Dikemas kini automatik; ketik acara untuk buka rekod dalam app.
 

@@ -17,6 +17,10 @@ val hasReleaseKey = ksFile.exists() && ksPass.isNotEmpty() && runCatching {
     val ks = KeyStore.getInstance("PKCS12")
     ksFile.inputStream().use { input -> ks.load(input, ksPass.toCharArray()) }
 }.isSuccess
+// Dalam GitHub Actions: jangan terbitkan APK dengan kunci lain (akan perlukan uninstall)
+if (!hasReleaseKey && System.getenv("CI") == "true") {
+    throw GradleException("Kunci tandatangan tiada/salah. Tambah GitHub Secrets KEYSTORE_B64 dan KS_PASS.")
+}
 if (!hasReleaseKey) {
     logger.warn("⚠ Kunci StatusKerja tiada atau kata laluan KS_PASS kosong/salah — APK ditandatangan dengan kunci debug sementara. Tambah GitHub Secret KS_PASS.")
 }
@@ -29,8 +33,9 @@ android {
         applicationId = "my.fhs.workstatus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 101
-        versionName = "4.1"
+        // CI menetapkan VERSION_CODE (1000 + nombor binaan) supaya setiap binaan lebih baharu
+        versionCode = (System.getenv("VERSION_CODE") ?: "101").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "4.2"
     }
 
     signingConfigs {

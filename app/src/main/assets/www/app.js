@@ -1074,6 +1074,14 @@ function openSettings() {
     <div class="actions"><button class="btn" id="s_calsync">Sync ke kalendar sekarang</button><button class="btn ghost" id="s_calopen">Buka Kalendar Android</button></div>
     <div id="s_calst" class="${P.get('cal_err') ? 'status-err' : 'status-ok'}">${P.get('cal_err') ? esc(P.get('cal_err')) : (+P.get('cal_last') ? 'Sync kalendar terakhir ' + hm(+P.get('cal_last')) : '')}</div>
 
+    <h3>KEMAS KINI APP</h3>
+    <div class="kv"><span class="n">Versi dipasang</span><b>${N ? esc(N.appVersion()) + ' (' + esc(N.appVersionCode()) + ')' : 'web'}</b></div>
+    <label class="toggle"><input type="checkbox" id="s_updauto" ${P.get('upd_auto') === '0' ? '' : 'checked'}> Kemas kini automatik (semak setiap 6 jam, muat turun & pasang sendiri)</label>
+    <div class="kv"><span class="n">Kebenaran pasang kemas kini</span><b class="${!N || N.canInstallUpdates() ? 'status-ok' : 'status-err'}">${!N || N.canInstallUpdates() ? 'DIBENARKAN' : 'BELUM'}</b>${N && !N.canInstallUpdates() ? '<button class="btn" id="s_updperm">Benarkan</button>' : ''}</div>
+    <div class="note">Versi baharu diterbitkan automatik di GitHub (anuarjohari1977/WorkStatus → Releases) dan dipasang <b>atas versi sedia ada tanpa uninstall</b> — data, tetapan & salinan emel kekal. Kali pertama Android akan minta pengesahan; selepas itu boleh berlaku tanpa tanya (Android 12+).</div>
+    <div class="actions"><button class="btn" id="s_updchk">Semak kemas kini sekarang</button></div>
+    <div id="s_updst" class="${P.get('upd_err') ? 'status-err' : 'status-ok'}">${P.get('upd_err') ? esc(P.get('upd_err')) : (+P.get('upd_last_check') ? 'Semakan terakhir ' + dmy(iso(new Date(+P.get('upd_last_check')))) + ' ' + hm(+P.get('upd_last_check')) : '')}</div>
+
     <h3>PERINGATAN MESYUARAT</h3>
     <div class="note">Popup + bunyi <b>1 hari</b> dan <b>5 jam</b> sebelum setiap mesyuarat (walaupun app ditutup / skrin dikunci).</div>
     <div class="kv"><span class="n">Notifikasi</span><b class="${notif ? 'status-ok' : 'status-err'}">${notif ? 'AKTIF' : 'DISEKAT'}</b>${notif ? '' : '<button class="btn" id="s_notif">Benarkan</button>'}</div>
@@ -1120,7 +1128,55 @@ function openSettings() {
       ['#s_caltasks', '#s_calalarm'].forEach(id => sh.querySelector(id).onchange = () => { saveCal(); if (P.get('cal_on') === '1') debounceCal(); });
       sh.querySelector('#s_calsync').onclick = async () => { saveCal(); const st = sh.querySelector('#s_calst'); st.className = ''; st.textContent = 'Menyegerak…'; const r = await syncCalendar(true); st.className = r && r.ok ? 'status-ok' : 'status-err'; st.textContent = r ? (r.ok ? `OK — ${r.added} baru · ${r.updated} dikemas kini · ${r.removed} dibuang · ${r.same} tiada perubahan` : r.error) : 'Hidupkan "Papar dalam Kalendar Android" dahulu'; };
       sh.querySelector('#s_calopen').onclick = () => nCall('openCalendarApp');
+      sh.querySelector('#s_updauto').onchange = e => { P.set('upd_auto', e.target.checked ? '1' : '0'); nCall('rescheduleUpdateJob'); };
+      const up = sh.querySelector('#s_updperm'); if (up) up.onclick = () => nCall('openInstallSettings');
+      sh.querySelector('#s_updchk').onclick = async () => { const st = sh.querySelector('#s_updst'); st.className = ''; st.textContent = 'Menyemak…'; updShown = false; const r = await checkUpdate(true); st.className = r && r.ok ? 'status-ok' : 'status-err'; st.textContent = r ? (r.ok ? (r.available ? `Versi baharu ${r.name} tersedia` : `Terkini (${r.currentName})`) : r.error) : ''; };
     });
+}
+
+/* ================= KEMAS KINI APP (GitHub Releases) ================= */
+let updShown = false, updBusy = false;
+async function checkUpdate(manual) {
+  if (!N || !N.checkUpdate) return null;
+  if (!manual && Date.now() - (+P.get('upd_last_check') || 0) < 6 * 3600e3) return null;
+  const r = await nAsync('checkUpdate');
+  if (!r.ok) { if (manual) toast('Semak kemas kini gagal: ' + r.error, 4000); return r; }
+  if (r.available) { if (!updShown) showUpdate(r); }
+  else if (manual) toast(`Anda sudah guna versi terkini (${r.currentName})`);
+  return r;
+}
+function showUpdate(r) {
+  updShown = true;
+  const canInst = N.canInstallUpdates();
+  const auto = P.get('upd_auto') !== '0';
+  const notes = String(r.notes || '').split('\n').filter(l => l.trim() && !/^Co-Authored-By|^Claude-Session/i.test(l)).slice(0, 12).join('\n');
+  const el = document.createElement('div'); el.className = 'popbg';
+  el.innerHTML = `<div class="popcard upd">
+    <div class="bellic">⇪</div>
+    <h3>Kemas kini tersedia</h3>
+    <div class="kind">${esc(r.currentName)} → ${esc(String(r.name || '').replace(/^Status Kerja /, ''))}</div>
+    <div class="updnotes">${esc(notes)}</div>
+    <p>Dipasang terus atas versi sekarang — <b>tidak perlu uninstall</b>, semua data kekal.</p>
+    ${canInst ? '' : `<div class="note warn" style="text-align:left">Sekali sahaja: benarkan Status Kerja memasang kemas kini.<br>Tekan <b>Benarkan</b> → hidupkan <b>"Benarkan dari sumber ini"</b> → kembali ke app.</div>`}
+    <div class="updbar hidden"><i></i><span>0%</span></div>
+    <button class="go">${canInst ? 'Kemas kini sekarang' : 'Benarkan'}</button>
+    <div class="sub2"><button data-a="later">Nanti</button></div>
+  </div>`;
+  const go = el.querySelector('.go'), bar = el.querySelector('.updbar');
+  const start = async () => {
+    if (updBusy) return;
+    if (!N.canInstallUpdates()) { N.openInstallSettings(); go.textContent = 'Saya sudah benarkan — kemas kini'; return; }
+    updBusy = true; go.disabled = true; go.textContent = 'Memuat turun…'; bar.classList.remove('hidden');
+    window.__onUpdProgress = p => { bar.querySelector('i').style.width = p + '%'; bar.querySelector('span').textContent = p + '%'; };
+    const res = await nAsync('installUpdate', r.url, String(r.code));
+    updBusy = false;
+    if (res.ok) { go.textContent = 'Memasang… sahkan jika Android bertanya'; }
+    else { go.disabled = false; go.textContent = 'Cuba lagi'; toast('Kemas kini gagal: ' + res.error, 5000); }
+  };
+  go.onclick = start;
+  el.querySelector('[data-a=later]').onclick = () => { el.remove(); };
+  $('#popups').appendChild(el);
+  if (auto && canInst) start();
 }
 
 function calTargets() {
@@ -1147,6 +1203,7 @@ window.__onResume = () => {
   absorbPending(); render(); checkReminders();
   if (Date.now() - (+P.get('last_sync') || 0) > 60e3) sync();
   maybeAutoScan();
+  checkUpdate(false);
 };
 window.__onIntent = () => {
   if (!N) return;
@@ -1165,6 +1222,7 @@ function init() {
   render();
   scheduleNative();
   setTimeout(() => { if (calOn()) syncCalendar(); }, 3000);
+  setTimeout(() => checkUpdate(false), 5000);
   window.__onIntent();
   sync();
   setTimeout(maybeAutoScan, 4000);

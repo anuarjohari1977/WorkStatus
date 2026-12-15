@@ -253,6 +253,41 @@ public class Bridge {
         });
     }
 
+    // ---------- Kemas kini app ----------
+    @JavascriptInterface
+    public void checkUpdate(int id) {
+        new Thread(() -> cb(id, Updater.check(act))).start();
+    }
+
+    @JavascriptInterface
+    public boolean canInstallUpdates() {
+        return Updater.canInstall(act);
+    }
+
+    @JavascriptInterface
+    public void openInstallSettings() {
+        Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + act.getPackageName()));
+        act.runOnUiThread(() -> {
+            try { act.startActivity(i); } catch (Exception ignored) { }
+        });
+    }
+
+    @JavascriptInterface
+    public void installUpdate(int id, String url, String code) {
+        new Thread(() -> cb(id, Updater.downloadAndInstall(act, url, Long.parseLong(code),
+                p -> web.post(() -> web.evaluateJavascript("window.__onUpdProgress && window.__onUpdProgress(" + p + ")", null))))).start();
+    }
+
+    @JavascriptInterface
+    public String appVersionCode() {
+        return String.valueOf(Updater.currentCode(act));
+    }
+
+    @JavascriptInterface
+    public void rescheduleUpdateJob() {
+        UpdateJobService.schedule(act);
+    }
+
     // ---------- lain-lain ----------
     @JavascriptInterface
     public void share(String subject, String text) {

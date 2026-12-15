@@ -84,6 +84,7 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 11);
         }
         EmailJobService.schedule(this);
+        UpdateJobService.schedule(this);
     }
 
     private void handleIntent(Intent i) {

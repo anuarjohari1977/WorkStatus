@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # untuk terbitkan APK di Releases
+  contents: write   # untuk terbitkan APK di Releases (sumber kemas kini automatik app)
 
 jobs:
   build:
@@ -25,9 +25,8 @@ jobs:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           log-accepted-android-sdk-licenses: false
 
-      # Kunci dari GitHub Secrets (disyorkan untuk repo awam):
-      #   KEYSTORE_B64 = base64 statuskerja.jks, KS_PASS = kata laluan
-      - name: Pulihkan keystore dari secret (jika ada)
+      # Kunci tetap dari GitHub Secrets — WAJIB supaya kemas kini dipasang tanpa uninstall
+      - name: Pulihkan keystore dari secret
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
           KS_PASS: ${{ secrets.KS_PASS }}
@@ -37,23 +36,34 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > keystore/statuskerja.jks
           printf "storeFile=keystore/statuskerja.jks\nstorePassword=%s\nkeyAlias=statuskerja\nkeyPassword=%s\n" "$KS_PASS" "$KS_PASS" > keystore/keystore.properties
 
+      - name: Tetapkan versi
+        run: |
+          BASE=$(grep -oP 'VERSION_NAME"\) \?: "\K[0-9.]+' app/build.gradle.kts || echo 4.2)
+          echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> $GITHUB_ENV
+          echo "VERSION_NAME=${BASE}.${GITHUB_RUN_NUMBER}" >> $GITHUB_ENV
+
       - name: Bina APK release
         env:
           KS_PASS: ${{ secrets.KS_PASS }}
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
+          mkdir -p out
+          cp app/build/outputs/apk/release/*.apk "out/StatusKerja-${VERSION_CODE}.apk"
+          { echo "Status Kerja ${VERSION_NAME} (versionCode ${VERSION_CODE})"; echo; git log -1 --pretty=%B; } > out/notes.md
 
       - uses: actions/upload-artifact@v4
         with:
           name: StatusKerja-APK
-          path: app/build/outputs/apk/release/*.apk
+          path: out/*.apk
 
-      - name: Terbit sebagai Release (muat turun terus dari telefon)
+      - name: Terbit sebagai Release (sumber kemas kini automatik)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.1-build${{ github.run_number }}
-          name: Status Kerja v4.1 (build ${{ github.run_number }})
-          files: app/build/outputs/apk/release/*.apk
+          tag_name: v${{ env.VERSION_NAME }}
+          name: Status Kerja v${{ env.VERSION_NAME }}
+          body_path: out/notes.md
+          files: out/StatusKerja-${{ env.VERSION_CODE }}.apk
+          make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

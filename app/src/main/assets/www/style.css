@@ -344,3 +344,14 @@ nav#tabs button[data-tab="analisis"].on .ic{background:var(--gA)}
 .projcard.done::before{background:linear-gradient(90deg,var(--green),#1F5A4A)}
 .projcard .nm.lead{color:var(--green)}
 .projcard .nm.lead::before{content:"👤 "}
+
+/* ---------- Dialog kemas kini app ---------- */
+.popcard.upd{border-color:var(--cyan);box-shadow:0 0 40px rgba(0,229,255,.25)}
+.popcard.upd .bellic{color:var(--cyan);font-size:64px;line-height:84px;animation:none;font-weight:700}
+.popcard.upd .kind{background:var(--cyan);color:#04121A}
+.popcard.upd .go{background:var(--cyan);color:#04121A}
+.popcard.upd .go:disabled{opacity:.75}
+.updnotes{text-align:left;white-space:pre-wrap;font-size:13.5px;color:#C9D6E8;background:#0B1226;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:10px;max-height:28vh;overflow:auto;line-height:1.5}
+.updbar{position:relative;height:22px;border-radius:11px;background:#0B1226;border:1px solid var(--line);margin-top:16px;overflow:hidden}
+.updbar i{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,var(--cyan),#00A3FF);transition:width .2s}
+.updbar span{position:relative;font-family:var(--mono);font-size:12px;line-height:22px;color:#fff}
