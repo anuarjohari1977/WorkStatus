@@ -137,7 +137,39 @@ function upsert(rec) {
   saveLocal(); afterChange();
 }
 function removeRec(id) { const t = DB.find(x => x.id === id); if (!t) return; t.deleted = 1; t.updated = Date.now(); saveLocal(); afterChange(); }
-function afterChange() { scheduleNative(); render(); debounceSync(); }
+function afterChange() { scheduleNative(); render(); debounceSync(); debounceCal(); }
+
+/* ================= KALENDAR ANDROID ================= */
+const calOn = () => !!N && P.get('cal_on') === '1' && N.calendarPermission && N.calendarPermission();
+function calItems() {
+  const from = addDays(T0(), -60), out = [], alarm = P.get('cal_alarm') === '1';
+  for (const m of meetings()) {
+    if (!m.start_date || m.start_date < from) continue;
+    const s = mAt(m), e = mEnd(m);
+    out.push({ key: m.id, title: (isDone(m) ? '✓ ' : '') + m.title, start: s, end: e, location: m.location || '',
+      desc: [m.notes, m.lead ? 'Pengerusi: ' + m.lead : '', m.project && m.project !== 'MESYUARAT' ? 'Projek: ' + m.project : '', '— Status Kerja'].filter(Boolean).join('\n\n'),
+      alarms: alarm && s > Date.now() ? [1440, 300] : [] });
+  }
+  if (P.get('cal_tasks') !== '0') for (const t of tasks()) {
+    if (!t.due_date || t.due_date < from) continue;
+    const pre = isDone(t) ? '✓ ' : isLate(t) ? '⚠ ' : '📋 ';
+    out.push({ key: t.id, title: pre + t.title + (t.project ? ' · ' + t.project : ''), allDay: true, date: t.due_date, location: '',
+      desc: [t.lead ? 'Lead: ' + t.lead : '', t.subproject ? 'Subprojek: ' + t.subproject : '', `${dmy(t.start_date)} → ${dmy(t.due_date)}`, t.notes, '— Status Kerja'].filter(Boolean).join('\n'), alarms: [] });
+  }
+  return out;
+}
+let calTimer = null, calBusy = false;
+function debounceCal() { clearTimeout(calTimer); calTimer = setTimeout(syncCalendar, 2000); }
+async function syncCalendar(manual) {
+  if (!calOn()) { if (manual) toast('Hidupkan Kalendar Android di Tetapan dahulu'); return null; }
+  if (calBusy) { debounceCal(); return null; }
+  calBusy = true;
+  const r = await nAsync('calendarSync', JSON.stringify(calItems()));
+  calBusy = false;
+  if (manual) toast(r.ok ? `Kalendar Android: ${r.added} baru, ${r.updated} dikemas kini, ${r.removed} dibuang` : 'Kalendar gagal: ' + r.error, 4000);
+  return r;
+}
+window.__onCalPerm = () => { if (N.calendarPermission()) { P.set('cal_on', '1'); toast('Kebenaran kalendar diberi'); syncCalendar(true); } else toast('Kebenaran kalendar ditolak'); const st = document.querySelector('#s_calst'); if (st) { document.querySelector('.sheetbg') && document.querySelector('.sheetbg').remove(); openSettings(); } };
 
 /* status task */
 const T0 = () => todayISO();
@@ -255,7 +287,7 @@ async function sync(manual) {
     P.set('last_sync', String(Date.now())); P.set('last_sync_err', '');
     setSyncLine('', `☁ Sync OK ${hm(Date.now())}`);
     if (manual) toast('Sync berjaya');
-    scheduleNative(); render();
+    scheduleNative(); render(); debounceCal();
   } catch (e) {
     P.set('last_sync_err', e.message);
     setSyncLine('err', `☁ Sync gagal: ${e.message}`);
@@ -580,7 +612,8 @@ function vKalendar() {
   const sd = toDate(CALSEL);
   return `<div class="panel cy">
     <div class="calhead"><button class="btn" data-cal="-1">‹ Bulan lepas</button><div class="m">${BULAN[mo].toUpperCase()} ${y}</div><button class="btn" data-cal="1">Bulan depan ›</button></div>
-    <div style="text-align:center;margin-bottom:10px"><button class="btn ghost" data-cal="0">HARI INI</button></div>
+    <div style="text-align:center;margin-bottom:10px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button class="btn ghost" data-cal="0">HARI INI</button>
+      ${N ? `<button class="btn ghost" id="openAndroidCal">📅 Buka Kalendar Android</button>${P.get('cal_on') === '1' ? `<button class="btn ghost" id="syncAndroidCal">⟳ Sync ke kalendar</button>` : `<button class="btn ghost" id="setupAndroidCal" style="border-color:var(--amber);color:var(--amber)">+ Papar dalam Kalendar Android</button>`}` : ''}</div>
     <div class="calgrid">${['ISN', 'SEL', 'RAB', 'KHA', 'JUM', 'SAB', 'AHD'].map(w => `<div class="wd">${w}</div>`).join('')}${cells}</div>
     <div class="chart"><div class="lg"><span><i style="background:var(--cyan)"></i>Task due</span><span><i style="background:var(--red)"></i>Lewat</span><span><i style="background:var(--green)"></i>Siap</span><span><i style="background:var(--amber)"></i>Mesyuarat</span></div></div>
   </div>
@@ -781,6 +814,9 @@ function bindView() {
   v.querySelectorAll('[data-cal]').forEach(b => b.onclick = () => { const k = +b.dataset.cal; if (!k) { const n = new Date(); CALM = new Date(n.getFullYear(), n.getMonth(), 1); CALSEL = T0(); } else CALM = new Date(CALM.getFullYear(), CALM.getMonth() + k, 1); render(); });
   const q = $('#q'); if (q) q.oninput = () => { QUERY = q.value; const pos = q.selectionStart; render(); const nq = $('#q'); nq.focus(); nq.setSelectionRange(pos, pos); };
   const ai = $('#aiBtn'); if (ai) ai.onclick = aiReport;
+  const oc = $('#openAndroidCal'); if (oc) oc.onclick = () => nCall('openCalendarApp');
+  const sc = $('#syncAndroidCal'); if (sc) sc.onclick = () => syncCalendar(true);
+  const su = $('#setupAndroidCal'); if (su) su.onclick = () => enableCalendar();
 }
 
 /* ================= SHEETS (modal) ================= */
@@ -1028,6 +1064,16 @@ function openSettings() {
     <div class="actions"><button class="btn" id="s_iscan">Simpan & imbas sekarang</button><button class="btn ghost" id="s_irescan">Imbas semula semua (jemputan lama)</button></div>
     <div class="${scanErr ? 'status-err' : 'status-ok'}" id="s_ist">${scanErr ? esc(scanErr) : lastScan ? 'Imbasan terakhir ' + dmy(iso(new Date(lastScan))) + ' ' + hm(lastScan) : ''}</div>
 
+    <h3>KALENDAR ANDROID</h3>
+    <div class="note">Papar mesyuarat & task Status Kerja dalam app Kalendar telefon/tablet (Xiaomi Calendar, Google Calendar dll). Dikemas kini automatik setiap kali ada perubahan, termasuk pindaan & pembatalan dari emel. Ketik acara dalam kalendar untuk buka rekod dalam app ini.</div>
+    <label class="toggle"><input type="checkbox" id="s_calon" ${P.get('cal_on') === '1' && N && N.calendarPermission() ? 'checked' : ''}> Papar dalam Kalendar Android</label>
+    <div class="fld"><label>Kalendar sasaran</label><select id="s_caltgt">${calTargets()}</select>
+      <div class="hint">"Status Kerja" = kalendar khas dalam peranti ini. Pilih akaun Google untuk lihat juga di peranti lain / web (acara akan disimpan dalam akaun itu).</div></div>
+    <label class="toggle"><input type="checkbox" id="s_caltasks" ${P.get('cal_tasks') === '0' ? '' : 'checked'}> Masukkan task (acara seharian pada tarikh due)</label>
+    <label class="toggle"><input type="checkbox" id="s_calalarm" ${P.get('cal_alarm') === '1' ? 'checked' : ''}> Peringatan kalendar juga (1 hari & 5 jam) — app ini sudah ada popup sendiri</label>
+    <div class="actions"><button class="btn" id="s_calsync">Sync ke kalendar sekarang</button><button class="btn ghost" id="s_calopen">Buka Kalendar Android</button></div>
+    <div id="s_calst" class="${P.get('cal_err') ? 'status-err' : 'status-ok'}">${P.get('cal_err') ? esc(P.get('cal_err')) : (+P.get('cal_last') ? 'Sync kalendar terakhir ' + hm(+P.get('cal_last')) : '')}</div>
+
     <h3>PERINGATAN MESYUARAT</h3>
     <div class="note">Popup + bunyi <b>1 hari</b> dan <b>5 jam</b> sebelum setiap mesyuarat (walaupun app ditutup / skrin dikunci).</div>
     <div class="kv"><span class="n">Notifikasi</span><b class="${notif ? 'status-ok' : 'status-err'}">${notif ? 'AKTIF' : 'DISEKAT'}</b>${notif ? '' : '<button class="btn" id="s_notif">Benarkan</button>'}</div>
@@ -1058,8 +1104,36 @@ function openSettings() {
       const ex = sh.querySelector('#s_exact'); if (ex) ex.onclick = () => nCall('openExactAlarmSettings');
       sh.querySelector('#s_tpop').onclick = () => { close(); showReminder({ key: 'test|' + Date.now(), id: '', kind: '1D', title: 'Contoh: Mesyuarat Penyelarasan Projek', location: 'Bilik Mesyuarat Utama', at: Date.now() + 864e5 }); };
       sh.querySelector('#s_tnat').onclick = () => { if (N) { N.testReminder(); toast('Notifikasi ujian dihantar'); } };
-      sh.querySelector('#s_save').onclick = () => { saveAll(); close(); toast('Tetapan disimpan'); sync(); };
+      sh.querySelector('#s_save').onclick = () => { saveAll(); saveCal(); close(); toast('Tetapan disimpan'); sync(); };
+      const saveCal = () => {
+        const tgt = sh.querySelector('#s_caltgt').value, oldT = P.get('cal_target') || 'local';
+        P.set('cal_tasks', sh.querySelector('#s_caltasks').checked ? '1' : '0');
+        P.set('cal_alarm', sh.querySelector('#s_calalarm').checked ? '1' : '0');
+        P.set('cal_target', tgt);
+        return oldT !== tgt;
+      };
+      sh.querySelector('#s_calon').onchange = async e => {
+        if (e.target.checked) { saveCal(); enableCalendar(); }
+        else { P.set('cal_on', '0'); const r = await nAsync('calendarClear'); toast(`Kalendar Android dimatikan (${r.removed || 0} acara dibuang)`); }
+      };
+      sh.querySelector('#s_caltgt').onchange = () => { saveCal(); if (P.get('cal_on') === '1') syncCalendar(true); };
+      ['#s_caltasks', '#s_calalarm'].forEach(id => sh.querySelector(id).onchange = () => { saveCal(); if (P.get('cal_on') === '1') debounceCal(); });
+      sh.querySelector('#s_calsync').onclick = async () => { saveCal(); const st = sh.querySelector('#s_calst'); st.className = ''; st.textContent = 'Menyegerak…'; const r = await syncCalendar(true); st.className = r && r.ok ? 'status-ok' : 'status-err'; st.textContent = r ? (r.ok ? `OK — ${r.added} baru · ${r.updated} dikemas kini · ${r.removed} dibuang · ${r.same} tiada perubahan` : r.error) : 'Hidupkan "Papar dalam Kalendar Android" dahulu'; };
+      sh.querySelector('#s_calopen').onclick = () => nCall('openCalendarApp');
     });
+}
+
+function calTargets() {
+  const cur = P.get('cal_target') || 'local';
+  let list = []; try { list = N && N.calendarPermission() ? JSON.parse(N.calendarList()) : []; } catch (e) { }
+  const opts = [`<option value="local" ${cur === 'local' ? 'selected' : ''}>Status Kerja (kalendar khas dalam peranti)</option>`];
+  for (const c of list) if (!c.local) opts.push(`<option value="${c.id}" ${String(c.id) === cur ? 'selected' : ''}>${esc(c.name)}${c.account && c.account !== c.name ? ' — ' + esc(c.account) : ''}</option>`);
+  return opts.join('');
+}
+function enableCalendar() {
+  if (!N) return;
+  if (N.calendarPermission()) { P.set('cal_on', '1'); syncCalendar(true); render(); }
+  else N.requestCalendarPermission(); // hasil -> window.__onCalPerm
 }
 
 /* ================= INIT ================= */
@@ -1077,7 +1151,7 @@ window.__onResume = () => {
 window.__onIntent = () => {
   if (!N) return;
   const sh = N.consumeShared(); if (sh) openPasteEmail(sh, !!P.get('claude_key'));
-  const lm = N.consumeLaunch(); if (lm) { const m = DB.find(x => x.id === lm); if (m) { TAB = 'projek'; render(); openMeetingEditor(m); } }
+  const lm = N.consumeLaunch(); if (lm) { const m = DB.find(x => x.id === lm && !x.deleted); if (m) { TAB = m.type === 'meeting' || !isDone(m) ? 'projek' : 'siap'; render(); m.type === 'meeting' ? openMeetingEditor(m) : openTaskEditor(m); } }
 };
 function init() {
   loadLocal();
@@ -1090,6 +1164,7 @@ function init() {
   absorbPending();
   render();
   scheduleNative();
+  setTimeout(() => { if (calOn()) syncCalendar(); }, 3000);
   window.__onIntent();
   sync();
   setTimeout(maybeAutoScan, 4000);

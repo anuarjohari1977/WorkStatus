@@ -163,6 +163,7 @@ public final class EmailScanner {
 
             EmailStore.cleanup(c, 180L * 24 * 3600_000L);
             addPending(c, found);
+            CalendarSync.addFromEmail(c, found);
             ReminderScheduler.addMeetings(c, found);
             Prefs.put(c, "imap_last_scan", String.valueOf(System.currentTimeMillis()));
             String warn = !useClaude ? "Tiada kunci Claude — hanya jemputan kalendar (.ics) diproses"

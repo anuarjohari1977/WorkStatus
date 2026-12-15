@@ -94,6 +94,10 @@ public class MainActivity extends Activity {
             String all = (sub == null ? "" : "SUBJEK: " + sub + "\n\n") + (txt == null ? "" : txt.toString());
             if (!all.trim().isEmpty()) bridge.sharedText = all;
         }
+        if ("android.provider.calendar.action.HANDLE_CUSTOM_EVENT".equals(i.getAction())) {
+            String u = i.getStringExtra("customAppUri");
+            if (u != null && u.startsWith("statuskerja://item/")) bridge.launchMeeting = u.substring("statuskerja://item/".length());
+        }
         String mid = i.getStringExtra("open_meeting");
         if (mid != null) bridge.launchMeeting = mid;
     }
@@ -104,6 +108,12 @@ public class MainActivity extends Activity {
         setIntent(intent);
         handleIntent(intent);
         web.evaluateJavascript("window.__onIntent && window.__onIntent()", null);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req == 12 && web != null) web.evaluateJavascript("window.__onCalPerm && window.__onCalPerm()", null);
     }
 
     @Override

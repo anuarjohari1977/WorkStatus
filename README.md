@@ -14,6 +14,9 @@ Tiada kebergantungan pihak ketiga (hanya Android SDK).
 4. **Dashboard & Projek dibahagi dua** — kiri: tugasan; kanan: mesyuarat.
 5. **Tab Analisis** — KPI, aliran mingguan + ramalan, status, projek, beban lead, insights, laporan AI.
 
+## Perubahan v4.1
+- **Kalendar Android**: mesyuarat & task dipapar dalam app Kalendar telefon/tablet (kalendar khas "Status Kerja" atau akaun Google pilihan). Dikemas kini automatik; ketik acara untuk buka rekod dalam app.
+
 ## Perubahan v4.0
 - **Projek** hanya memaparkan kerja belum selesai (In Progress / Lewat) dan mesyuarat akan datang.
 - **Tab Siap** kini dua lajur seperti Projek: kiri task siap (Ikut Projek / Lead / Tarikh), kanan mesyuarat selesai.

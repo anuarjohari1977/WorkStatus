@@ -212,6 +212,47 @@ public class Bridge {
         act.sendBroadcast(i);
     }
 
+    // ---------- Kalendar Android ----------
+    @JavascriptInterface
+    public boolean calendarPermission() {
+        return CalendarSync.hasPerm(act);
+    }
+
+    @JavascriptInterface
+    public void requestCalendarPermission() {
+        act.runOnUiThread(() -> act.requestPermissions(new String[]{
+                android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR}, 12));
+    }
+
+    @JavascriptInterface
+    public String calendarList() {
+        return CalendarSync.list(act).toString();
+    }
+
+    @JavascriptInterface
+    public void calendarSync(int id, String itemsJson) {
+        new Thread(() -> {
+            try {
+                cb(id, CalendarSync.sync(act, new JSONArray(itemsJson), true));
+            } catch (Exception e) {
+                cb(id, err(e));
+            }
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void calendarClear(int id) {
+        new Thread(() -> cb(id, CalendarSync.clear(act))).start();
+    }
+
+    @JavascriptInterface
+    public void openCalendarApp() {
+        Uri u = Uri.parse("content://com.android.calendar/time/" + System.currentTimeMillis());
+        act.runOnUiThread(() -> {
+            try { act.startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+        });
+    }
+
     // ---------- lain-lain ----------
     @JavascriptInterface
     public void share(String subject, String text) {

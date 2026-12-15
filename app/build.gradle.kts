@@ -29,8 +29,8 @@ android {
         applicationId = "my.fhs.workstatus"
         minSdk = 26
         targetSdk = 34
-        versionCode = 100
-        versionName = "4.0"
+        versionCode = 101
+        versionName = "4.1"
     }
 
     signingConfigs {
