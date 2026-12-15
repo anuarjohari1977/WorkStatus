@@ -65,14 +65,14 @@ function countdown(ms) {
 
 /* ================= CSV ================= */
 const COLS = ['id', 'project', 'subproject', 'title', 'lead', 'start_date', 'due_date', 'status', 'notes', 'remark', 'done_date', 'updated', 'deleted',
-  'type', 'meeting_time', 'end_time', 'location', 'source', 'email_ref', 'ics_uid', 'ics_seq'];
+  'type', 'meeting_time', 'end_time', 'location', 'source', 'email_ref', 'ics_uid', 'ics_seq', 'skip'];
 const ALIAS = {
   id: ['id'], project: ['project', 'projek', 'projects'], subproject: ['subproject', 'subprojek', 'sub', 'sub project', 'kategori'],
   title: ['title', 'tugasan', 'task', 'tajuk'], lead: ['lead', 'leads', 'pic'], start_date: ['start_date', 'start', 'tarikh_mula', 'tarikh mula', 'mula'],
   due_date: ['due_date', 'due', 'tarikh_due', 'tarikh due'], status: ['status'], notes: ['notes', 'note', 'noted', 'catatan'],
   remark: ['remark', 'remarks'], done_date: ['done_date', 'tarikh_siap', 'tarikh siap'], updated: ['updated'], deleted: ['deleted'],
   type: ['type', 'jenis'], meeting_time: ['meeting_time', 'masa', 'time', 'start_time', 'masa_mula'], end_time: ['end_time', 'masa_tamat'],
-  location: ['location', 'lokasi', 'tempat'], source: ['source', 'sumber'], email_ref: ['email_ref'], ics_uid: ['ics_uid'], ics_seq: ['ics_seq'],
+  location: ['location', 'lokasi', 'tempat'], source: ['source', 'sumber'], email_ref: ['email_ref'], ics_uid: ['ics_uid'], ics_seq: ['ics_seq'], skip: ['skip', 'tidak_terlibat'],
 };
 function csvRows(text) {
   text = String(text || '').replace(/^﻿/, '');
@@ -107,7 +107,7 @@ function parseCsv(text) {
       notes: g('notes'), remark: g('remark'), done_date: normDate(g('done_date')), updated: +g('updated') || 0,
       deleted: /^(1|true|ya|yes)$/i.test(g('deleted')) ? 1 : 0, type: /meet|mesyuarat/i.test(g('type')) ? 'meeting' : 'task',
       meeting_time: normTime(g('meeting_time')), end_time: normTime(g('end_time')), location: g('location'), source: g('source'), email_ref: g('email_ref'),
-      ics_uid: g('ics_uid'), ics_seq: +g('ics_seq') || 0,
+      ics_uid: g('ics_uid'), ics_seq: +g('ics_seq') || 0, skip: /^(1|true|ya|yes)$/i.test(g('skip')) ? 1 : 0,
     };
     // lajur lain (cth. update/gambar dari versi app lain) disimpan utuh dan ditulis semula
     if (extraCols.length) { t._x = {}; for (const c of extraCols) t._x[c.h] = r[c.i] == null ? '' : r[c.i]; }
@@ -129,7 +129,9 @@ function loadLocal() { try { DB = JSON.parse(P.get('tasks_json') || '[]'); } cat
 function saveLocal() { P.set('tasks_json', JSON.stringify(DB)); }
 const live = () => DB.filter(t => !t.deleted);
 const tasks = () => live().filter(t => t.type !== 'meeting');
-const meetings = () => live().filter(t => t.type === 'meeting');
+const meetingsAll = () => live().filter(t => t.type === 'meeting');
+const meetings = () => meetingsAll().filter(t => !t.skip);           // "Tidak Terlibat" dikecualikan dari semua paparan/peringatan/kalendar
+const skipped = () => meetingsAll().filter(t => t.skip);
 function upsert(rec) {
   rec.updated = Date.now();
   const i = DB.findIndex(t => t.id === rec.id);
@@ -302,6 +304,7 @@ async function sync(manual) {
 function scheduleNative() {
   const list = meetings().filter(m => mAt(m) > Date.now()).map(m => ({ id: m.id, title: m.title, date: m.start_date, time: m.meeting_time || '09:00', location: m.location || '', deleted: 0 }));
   nCall('scheduleReminders', JSON.stringify(list));
+  P.set('skip_ids', JSON.stringify(skipped().map(m => m.id)));
   updateWidget();
 }
 function acked() { try { return new Set(JSON.parse(P.get('acked_reminders') || '[]')); } catch (e) { return new Set(); } }
@@ -311,7 +314,8 @@ let popupOpen = false;
 function dueReminders() {
   const A = acked(), now = Date.now(), out = [];
   let q = []; try { q = JSON.parse(N ? N.getPopupQueue() : '[]'); } catch (e) { }
-  for (const o of q) if (!A.has(o.key)) out.push({ key: o.key, id: o.id, kind: o.kind, title: o.title, location: o.location, at: o.meetingAt });
+  const sk = new Set(skipped().map(m => m.id));
+  for (const o of q) if (!A.has(o.key) && !sk.has(o.id)) out.push({ key: o.key, id: o.id, kind: o.kind, title: o.title, location: o.location, at: o.meetingAt });
   for (const m of meetings()) {
     const at = mAt(m); if (!at || at < now || isDone(m)) continue;
     const k5 = m.id + '|5H', k1 = m.id + '|1D';
@@ -511,7 +515,7 @@ function vDashboard() {
     ${up.length ? up.slice(0, 12).map(m => mtgRow(m)).join('') : '<div class="empty">Tiada mesyuarat. Tekan + → Mesyuarat / Tampal emel</div>'}
   </div>`;
 }
-const srcBadge = m => m.source === 'invite' ? '<span class="src inv">JEMPUTAN</span>' : m.source === 'email' ? '<span class="src">EMEL</span>' : '';
+const srcBadge = m => (m.skip ? '<span class="src skipb">TIDAK TERLIBAT</span>' : '') + (m.source === 'invite' ? '<span class="src inv">JEMPUTAN</span>' : m.source === 'email' ? '<span class="src">EMEL</span>' : '');
 function mtgRow(m) {
   const at = mAt(m), d = new Date(at), now = Date.now(), A = acked();
   const b1 = at - 864e5, b5 = at - 5 * 3600e3;
@@ -551,7 +555,7 @@ function mtgCard(m) {
     ${m.location ? `<div class="note">📍 ${esc(m.location)}</div>` : ''}
     ${m.project && m.project !== 'MESYUARAT' ? `<div class="rem">Projek: ${esc(m.project)}</div>` : ''}
     ${m.notes ? `<div class="agenda"><b>AGENDA</b>${esc(m.notes)}</div>` : ''}
-    ${!past ? `<div class="bells"><span class="bell ${at - 864e5 > Date.now() ? 'on' : ''}">🔔 1 hari</span><span class="bell ${at - 5 * 3600e3 > Date.now() ? 'on' : ''}">🔔 5 jam</span></div>` : ''}
+    ${!past && !m.skip ? `<div class="bells"><span class="bell ${at - 864e5 > Date.now() ? 'on' : ''}">🔔 1 hari</span><span class="bell ${at - 5 * 3600e3 > Date.now() ? 'on' : ''}">🔔 5 jam</span></div>` : ''}
     ${pill}
   </div>`;
 }
@@ -652,6 +656,7 @@ function vSiap() {
     <div class="col vdiv">
       <div class="colhead d">◷ MESYUARAT SELESAI <span class="cnt">${M.length}</span></div>
       ${right || `<div class="empty">${QUERY ? 'Tiada padanan.' : 'Belum ada mesyuarat yang selesai.'}</div>`}
+      ${(() => { const S = skipped().filter(match).sort((a, b) => mAt(b) - mAt(a)); return S.length ? `<div class="subhead skiphead">⊘ TIDAK TERLIBAT [${S.length}]</div>` + S.map(mtgCard).join('') : ''; })()}
     </div>
   </div>`;
 }
@@ -884,7 +889,10 @@ function openMeetingEditor(m) {
     <div class="fld"><label>Agenda / Nota</label><textarea id="m_notes" style="min-height:140px">${esc(m.notes)}</textarea></div>
     <div class="fld"><label>Status</label><div class="seg"><button type="button" class="btn ${m.status !== 'DONE' ? 'amb' : ''}" data-st="IN_PROGRESS">Akan datang</button><button type="button" class="btn ${m.status === 'DONE' ? 'pri' : ''}" data-st="DONE">Selesai</button></div></div>
     <div class="status-err" id="m_err"></div>
-    <div class="actions">${isNew ? '' : '<button class="btn red" id="m_del">Padam</button>'}<span class="sp"></span><button class="btn ghost" id="m_cancel">Batal</button><button class="btn amb" id="m_save">${isNew ? 'Tambah' : 'Simpan'}</button></div>
+    ${m.skip ? `<div class="note skipnote">⊘ Anda ditanda <b>tidak terlibat</b> dalam mesyuarat ini — tiada peringatan, tidak dipapar dalam Projek / Dashboard / Kalendar Android. Pindaan dari emel masih dikemas kini.</div>` : ''}
+    <div class="actions">${isNew ? '' : '<button class="btn red" id="m_del">Padam</button>'}${isNew ? '' : m.skip
+      ? '<button class="btn grnline" id="m_skip">✓ Saya Terlibat</button>'
+      : '<button class="btn skipbtn" id="m_skip">⊘ Tidak Terlibat</button>'}<span class="sp"></span><button class="btn ghost" id="m_cancel">Batal</button><button class="btn amb" id="m_save">${isNew ? 'Tambah' : 'Simpan'}</button></div>
     </div>${previewPanel()}</div>`,
     (sh, close) => {
       let st = m.status; bindSugg(sh);
@@ -894,6 +902,13 @@ function openMeetingEditor(m) {
       sh.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { st = b.dataset.st; sh.querySelectorAll('[data-st]').forEach(x => x.className = 'btn ' + (x.dataset.st === st ? (st === 'DONE' ? 'pri' : 'amb') : '')); });
       sh.querySelector('#m_cancel').onclick = close;
       const del = sh.querySelector('#m_del'); if (del) del.onclick = () => { if (del.dataset.c) { removeRec(m.id); close(); toast('Mesyuarat dipadam'); } else { del.dataset.c = 1; del.textContent = 'Sahkan padam?'; } };
+      const sk = sh.querySelector('#m_skip'); if (sk) sk.onclick = () => {
+        const on = !m.skip;
+        upsert({ ...m, skip: on ? 1 : 0 });
+        if (on) { nCall('ackPopup', m.id + '|1D'); nCall('ackPopup', m.id + '|5H'); }
+        close();
+        toast(on ? 'Ditanda Tidak Terlibat — peringatan & kalendar dibatalkan. Lihat dalam tab Siap.' : 'Ditanda Terlibat — peringatan dijadualkan semula', 4000);
+      };
       sh.querySelector('#m_save').onclick = () => {
         const g = id => sh.querySelector(id).value.trim();
         if (!g('#m_title') || !g('#m_date') || !g('#m_time')) { sh.querySelector('#m_err').textContent = 'Sila isi Tajuk, Tarikh dan Masa.'; return; }

@@ -95,9 +95,10 @@ public final class ReminderScheduler {
                 JSONObject a = old.getJSONObject(i);
                 if (!drop.contains(a.optString("id"))) cur.put(a);
             }
+            Set<String> skip = skipIds(c);
             for (int i = 0; i < found.length(); i++) {
                 JSONObject m = found.getJSONObject(i);
-                if (m.optBoolean("cancelled", false)) continue;
+                if (m.optBoolean("cancelled", false) || skip.contains(m.optString("id"))) continue; // "Tidak Terlibat"
                 long at = meetingAt(m.optString("date"), m.optString("start_time"));
                 addFor(cur, m.optString("id"), m.optString("title"), m.optString("location"), at);
             }
@@ -114,6 +115,14 @@ public final class ReminderScheduler {
         JSONArray r = new JSONArray();
         for (JSONObject o : m.values()) r.put(o);
         return r;
+    }
+
+    /** Mesyuarat yang ditanda "Tidak Terlibat" dalam app (tiada peringatan/kalendar). */
+    static Set<String> skipIds(Context c) {
+        Set<String> s = new HashSet<>();
+        JSONArray a = Prefs.arr(c, "skip_ids");
+        for (int i = 0; i < a.length(); i++) s.add(a.optString(i));
+        return s;
     }
 
     public static void rescheduleAll(Context c) {

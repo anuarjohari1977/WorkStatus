@@ -355,3 +355,10 @@ nav#tabs button[data-tab="analisis"].on .ic{background:var(--gA)}
 .updbar{position:relative;height:22px;border-radius:11px;background:#0B1226;border:1px solid var(--line);margin-top:16px;overflow:hidden}
 .updbar i{position:absolute;left:0;top:0;bottom:0;width:0;background:linear-gradient(90deg,var(--cyan),#00A3FF);transition:width .2s}
 .updbar span{position:relative;font-family:var(--mono);font-size:12px;line-height:22px;color:#fff}
+
+/* ---------- Tidak Terlibat ---------- */
+.btn.skipbtn{border-color:#8A6BFF;color:#B9A6FF}
+.btn.grnline{border-color:var(--green);color:var(--green)}
+.src.skipb{color:#B9A6FF;border-color:rgba(155,123,255,.6);margin-left:0;margin-right:6px}
+.subhead.skiphead{color:#B9A6FF;margin-top:22px}
+.note.skipnote{background:rgba(155,123,255,.08);border-color:rgba(155,123,255,.4);color:#D3C8FF}

@@ -280,9 +280,11 @@ public final class CalendarSync {
             JSONArray items = new JSONArray();
             JSONObject m = map(c);
             ContentResolver cr = c.getContentResolver();
+            Set<String> skip = ReminderScheduler.skipIds(c);
             for (int i = 0; i < found.length(); i++) {
                 JSONObject f = found.getJSONObject(i);
                 String key = f.optString("id");
+                if (skip.contains(key)) continue; // "Tidak Terlibat"
                 if (f.optBoolean("cancelled", false)) {
                     JSONObject cur = m.optJSONObject(key);
                     if (cur != null) {
