@@ -167,6 +167,8 @@ public final class MailStore {
             String flat = text.replaceAll("\\s+", " ").trim();
             e.put("snippet", flat.length() > 220 ? flat.substring(0, 220) + "…" : flat);
             e.put("read", seen);
+            e.put("qaddr", quotedAddrs(text));
+            loadOwn(c);
             String rg = ruleGroup(e, groups(c), null);
             e.put("group", rg == null ? "" : rg);
             if (rg != null) e.put("groupBy", "rule");
@@ -287,6 +289,7 @@ public final class MailStore {
         int done = 0;
         List<JSONObject> rest = new ArrayList<>();
         long aiFrom = System.currentTimeMillis() - 30L * 24 * 3600_000L; // kawal kos: Claude hanya untuk emel 30 hari terkini
+        loadOwn(c);
         for (JSONObject e : todo) {
             String g = ruleGroup(e, groups, null);
             if (g != null) {
@@ -312,10 +315,12 @@ public final class MailStore {
             if (ClaudeClient.configured(c)) {
                 try {
                     StringBuilder u = new StringBuilder("Kelaskan setiap emel ke SATU kumpulan berikut (guna nama tepat). ")
-                            .append("Semak kata kunci dalam subjek & kandungan serta domain pengirim. Jika tiada yang sesuai, guna \"")
+                            .append("Semak SELURUH emel: pengirim, penerima (Kepada/Sk), folder, subjek & kandungan — cth. emel kepada @hp.com = HP. Jika tiada yang sesuai, guna \"")
                             .append(last).append("\".\n").append(gdesc).append("\nBalas HANYA JSON: {\"<id>\": \"<nama kumpulan>\", ...}\n\nEMEL:\n");
                     for (JSONObject e : batch) {
                         u.append("id=").append(e.optString("id")).append(" | Daripada: ").append(e.optString("from"))
+                                .append(" | Kepada: ").append(e.optString("to")).append(" | Sk: ").append(e.optString("cc"))
+                                .append(" | Folder: ").append(e.optString("folder"))
                                 .append(" | Subjek: ").append(e.optString("subject"))
                                 .append(" | Petikan: ").append(e.optString("snippet")).append('\n');
                     }
@@ -335,7 +340,8 @@ public final class MailStore {
         }
         // tulis sekali (lebih pantas untuk ratusan emel)
         synchronized (MailStore.class) {
-            JSONArray cur = list(c);
+            boolean inScan = MailStore.batch != null; // imbasan sedang berjalan: kemas kini kelompok (endBatch akan menulis)
+            JSONArray cur = inScan ? MailStore.batch : list(c);
             java.util.Map<String, JSONObject> byId = new java.util.HashMap<>();
             for (JSONObject e : todo) byId.put(e.optString("id"), e);
             for (int i = 0; i < cur.length(); i++) {
@@ -348,7 +354,7 @@ public final class MailStore {
                     set(ce, "groupBy", e.optString("groupBy"));
                 }
             }
-            write(c, cur);
+            if (!inScan) write(c, cur);
         }
         return done;
     }
@@ -364,15 +370,63 @@ public final class MailStore {
     }
 
     /** Skor peraturan: subjek 3, domain pengirim 2, petikan kandungan 1. Pulangkan kumpulan terbaik atau fallback. */
+    /** Domain akaun pengguna sendiri (cth. fhsb.com.my) — tidak dikira bila menyemak penerima. */
+    static volatile String ownDomain = "";
+
+    static void loadOwn(Context c) {
+        String u = Prefs.get(c, "imap_user", "").trim().toLowerCase(Locale.ROOT);
+        int at = u.lastIndexOf('@');
+        ownDomain = at > 0 ? u.substring(at + 1) : "";
+    }
+
+    private static final Pattern ADDR = Pattern.compile("[a-z0-9._%+'-]+@[a-z0-9.-]+\\.[a-z]{2,}");
+    private static final Pattern QHDR = Pattern.compile("(?im)^[ \\t>*]*(from|to|cc|sent by|daripada|kepada|sk|s\\.k\\.)\\s*:(.*)$");
+
+    /** Alamat dalam pengepala emel yang dipetik (From:/To:/Cc: dalam rantaian balasan / majukan). */
+    static String quotedAddrs(String text) {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        Matcher m = QHDR.matcher(text == null ? "" : text);
+        while (m.find() && out.size() < 20) {
+            Matcher a = ADDR.matcher(m.group(2).toLowerCase(Locale.ROOT));
+            while (a.find() && out.size() < 20) out.add(a.group());
+        }
+        return String.join(" ", out);
+    }
+
+    private static String norm(String s) {
+        return String.valueOf(s).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    }
+
+    /**
+     * Semak keseluruhan emel untuk tentukan kumpulan:
+     *   folder emel sama nama kumpulan (150) · pengirim !@domain (100) · penerima / rantaian !@domain (60)
+     *   subjek kata kunci (3) · domain pengirim (2) · domain penerima / rantaian (2) · nama pengirim (2) · petikan (1)
+     * Alamat domain sendiri (akaun IMAP) tidak dikira sebagai penerima.
+     */
     static String ruleGroup(JSONObject e, JSONArray groups, String fallback) {
         String subj = e.optString("subject"), snip = e.optString("snippet");
         String dom = (e.optString("fromEmail") + " " + e.optString("replyTo")).toLowerCase(Locale.ROOT);
+        String own = ownDomain;
+        StringBuilder rc = new StringBuilder();
+        Matcher am = ADDR.matcher((e.optString("to") + " " + e.optString("cc") + " " + e.optString("qaddr")).toLowerCase(Locale.ROOT));
+        while (am.find()) {
+            String a = am.group();
+            if (!own.isEmpty() && (a.endsWith("@" + own) || a.endsWith("." + own))) continue;
+            if (dom.contains(a)) continue;
+            rc.append(' ').append(a);
+        }
+        String rdom = rc.toString();
+        String fold = e.optString("folder");
+        String leaf = norm(fold.substring(Math.max(fold.lastIndexOf('/'), fold.lastIndexOf('.')) + 1));
+        if (leaf.equals("inbox")) leaf = "";
         String best = null;
         int bestScore = 0;
         for (int i = 0; i < groups.length(); i++) {
             JSONObject g = groups.optJSONObject(i);
             if (g == null) continue;
             int score = 0;
+            String gn = norm(g.optString("name"));
+            if (leaf.length() >= 2 && gn.length() >= 2 && (gn.equals(leaf) || gn.startsWith(leaf) || leaf.startsWith(gn))) score += 150;
             for (String raw : g.optString("rules").split("[,;\\n]+")) {
                 String t = raw.trim().toLowerCase(Locale.ROOT);
                 if (t.isEmpty()) continue;
@@ -381,6 +435,7 @@ public final class MailStore {
                 if (t.startsWith("@")) {
                     String d = t.substring(1);
                     if (dom.contains("@" + d) || dom.contains("." + d)) score += must ? 100 : 2;
+                    else if (rdom.contains("@" + d) || rdom.contains("." + d)) score += must ? 60 : 2;
                 } else {
                     if (must) { // nama pengirim sahaja (perkataan penuh)
                         if (Pattern.compile("(?<![a-z0-9])" + Pattern.quote(t) + "(?![a-z])", Pattern.CASE_INSENSITIVE).matcher(e.optString("fromName") + " " + e.optString("from")).find()) score += 100;

@@ -1477,9 +1477,14 @@ function init() {
   setTimeout(() => { if (calOn()) syncCalendar(); }, 3000);
   setTimeout(() => checkUpdate(false), 5000);
   setTimeout(() => { if (P.get('imap_host')) syncMailBox(); }, 8000);
+  // v5.5: kumpulan ditentukan dari SELURUH emel (pengirim, Kepada/Sk, rantaian, folder) — kelas semula sekali
+  if (N && P.get('mig_6mo') === '1' && P.get('mig_rules3') !== '1') {
+    P.set('mig_rules3', '1');
+    setTimeout(async () => { const r = await nAsync('mailClassify', true); if (r.ok && r.count) { toast(`🏷 ${r.count} emel dikelaskan semula (semak pengirim, penerima & folder)`, 4000); loadMails(true); if (TAB === 'emel') render(); syncMailBox(); } }, 3000);
+  }
   // v5.4: semua emel 6 bulan + kumpulan Bank / HP / Canon + kandungan emel dipindah ke Box
   if (N && P.get('mig_6mo') !== '1') {
-    P.set('mig_6mo', '1'); P.set('mig_rules1', '1');
+    P.set('mig_6mo', '1'); P.set('mig_rules1', '1'); P.set('mig_rules3', '1');
     if ((+P.get('imap_days') || 0) < 180) P.set('imap_days', '180');
     setTimeout(async () => {
       const r = await nAsync('mailClassify', true);

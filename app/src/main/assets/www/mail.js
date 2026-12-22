@@ -393,7 +393,8 @@ function mailSettingsHtml() {
 
     <h3>KUMPULAN EMEL (CLAUDE)</h3>
     <div class="note">Format setiap baris: <b>Nama: kata kunci, kata kunci, @domain | petunjuk untuk Claude</b><br>
-      • kata kunci dicari dalam <b>subjek</b> (paling kuat) & kandungan · <b>@domain</b> = domain pengirim (cth. @water.gov.my, @moe.gov.my)<br>
+      • kata kunci dicari dalam <b>subjek</b> (paling kuat) & kandungan · <b>@domain</b> = domain pengirim, penerima (Kepada/Sk) atau dalam rantaian emel (cth. @water.gov.my, @moe.gov.my)<br>
+      • Emel dalam <b>folder</b> yang sama nama dengan kumpulan (cth. folder HP) terus masuk kumpulan itu · domain akaun sendiri (@${esc((myEmail().split('@')[1]) || 'fhsb.com.my')}) tidak dikira sebagai penerima<br>
       • <b>!@domain</b> = emel daripada domain ini SENTIASA masuk kumpulan itu (cth. Bank, HP, Canon)<br>
       • Peraturan disemak dahulu; Claude hanya mengelaskan emel yang tidak padan mana-mana peraturan · baris terakhir = Lain-lain</div>
     <div class="fld"><label>Kumpulan & peraturan</label>
