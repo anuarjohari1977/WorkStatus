@@ -417,6 +417,84 @@ public class Bridge {
         }).start();
     }
 
+    // ---------- WhatsApp: group dipilih -> mesyuarat ----------
+    @JavascriptInterface
+    public boolean waAccess() {
+        String s = android.provider.Settings.Secure.getString(act.getContentResolver(), "enabled_notification_listeners");
+        return s != null && s.contains(act.getPackageName());
+    }
+
+    @JavascriptInterface
+    public void openWaAccess() {
+        try { act.startActivity(new android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception ignored) { }
+    }
+
+    @JavascriptInterface
+    public void openAppInfo() {
+        try {
+            act.startActivity(new android.content.Intent("android.settings.APPLICATION_DETAILS_SETTINGS",
+                    android.net.Uri.parse("package:" + act.getPackageName())));
+        } catch (Exception ignored) { }
+    }
+
+    @JavascriptInterface
+    public String waStatus() {
+        JSONObject r = new JSONObject();
+        try {
+            r.put("access", waAccess());
+            r.put("seen", new JSONObject(Prefs.get(act, "wa_seen", "{}")));
+            r.put("groups", Prefs.arr(act, "wa_groups"));
+            JSONArray m = WaStore.load(act), recent = new JSONArray();
+            for (int i = Math.max(0, m.length() - 30); i < m.length(); i++) recent.put(m.opt(i));
+            r.put("count", m.length());
+            r.put("recent", recent);
+            r.put("err", Prefs.get(act, "wa_err", ""));
+            r.put("last", Prefs.get(act, "wa_last", ""));
+            r.put("found", Prefs.get(act, "wa_found", "0"));
+        } catch (Exception ignored) { }
+        return r.toString();
+    }
+
+    @JavascriptInterface
+    public void waAnalyze(int id) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try { r.put("found", WaStore.analyzeAll(act)); r.put("err", Prefs.get(act, "wa_err", "")); } catch (Throwable t) { /* kosong */ }
+            cb(id, r);
+        }).start();
+    }
+
+    /** Import "Eksport sembang" yang dikongsi ke app (dipanggil dari JS selepas pengguna sahkan). */
+    @JavascriptInterface
+    public void waImportPending(int id) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try {
+                String[] p = sharedWa;
+                sharedWa = null;
+                if (p != null) {
+                    r = WaStore.importExport(act, p[0], p[1]);
+                    r.put("found", WaStore.analyze(act, WaStore.norm(r.optString("group"))));
+                }
+            } catch (Throwable t) { /* kosong */ }
+            cb(id, r);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void waDiscardPending() {
+        sharedWa = null;
+    }
+
+    /** [nama group, teks eksport] daripada kongsi WhatsApp. */
+    volatile String[] sharedWa;
+
+    @JavascriptInterface
+    public String sharedWaGroup() {
+        String[] p = sharedWa;
+        return p == null ? "" : p[0];
+    }
+
     @JavascriptInterface
     public boolean mailReady() {
         return MailDb.loaded();

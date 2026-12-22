@@ -605,3 +605,56 @@ function bindMailSettings(sh) {
   };
   return save;
 }
+
+/* ================= WHATSAPP: group dipilih -> mesyuarat ================= */
+function waState() { try { return N && N.waStatus ? JSON.parse(N.waStatus()) : { access: false, seen: {}, groups: [] }; } catch (e) { return { access: false, seen: {}, groups: [] }; } }
+function waSettingsHtml() {
+  const w = waState();
+  const sel = (w.groups || []).map(g => String(g));
+  const names = [...new Set(Object.keys(w.seen || {}).concat(sel))].sort((a, b) => ((w.seen || {})[b] || 0) - ((w.seen || {})[a] || 0));
+  const isSel = g => sel.some(x => x.trim().toLowerCase() === g.trim().toLowerCase());
+  return `
+    <h3>💬 WHATSAPP · MESYUARAT DARIPADA GROUP</h3>
+    <div class="note">App membaca <b>notifikasi WhatsApp</b> dan hanya menyimpan mesej daripada <b>group yang anda pilih</b> di bawah. Claude mengesan mesyuarat (tarikh, masa, tempat, agenda) dan memaparnya di tab Projek, bahagian <b>💬 DARIPADA WHATSAPP</b>. Sembang peribadi & group lain diabaikan.</div>
+    <div class="actions"><span class="${w.access ? 'status-ok' : 'status-err'}">${w.access ? '✓ Akses notifikasi diberi' : '✗ Akses notifikasi belum diberi'}</span>
+      <button class="btn ${w.access ? 'ghost' : ''}" id="s_waacc">${w.access ? 'Tetapan akses' : 'Beri akses notifikasi'}</button></div>
+    ${!w.access ? '<div class="note">Pada skrin Android: pilih <b>Status Kerja · WhatsApp</b> → Benarkan. Jika butang kelabu (Android 13+): ⚙ Maklumat app → ⋮ → <b>Benarkan tetapan terhad</b>, kemudian cuba semula.</div><div class="actions"><button class="btn ghost" id="s_wainfo">Maklumat app</button></div>' : ''}
+    <div class="fld"><label>Group yang dibaca (${sel.length} dipilih)</label>
+      <div class="wagroups">${names.length ? names.map(g => `<label class="toggle"><input type="checkbox" data-wag="${esc(g)}" ${isSel(g) ? 'checked' : ''}> ${esc(g)}</label>`).join('') : '<div class="note">Belum ada group dikesan. Selepas akses diberi, nama group akan muncul di sini apabila ada mesej baharu dalam group itu.</div>'}</div></div>
+    <div class="fld"><label>Tambah nama group secara manual (tepat seperti dalam WhatsApp)</label><input id="s_waadd" placeholder="cth. IFOS 2.0 PMO"></div>
+    <div class="note">⚠ Group yang di-<b>mute</b> tidak menghantar notifikasi — buka group dalam WhatsApp → nama group → Notifikasi → nyahbisu.<br>Mesej lama sebelum akses diberi: dalam WhatsApp buka group → ⋮ → Lagi → <b>Eksport sembang</b> → Tanpa media → kongsi ke <b>Status Kerja</b>.</div>
+    <div class="actions"><button class="btn" id="s_waan">Analisis mesej sekarang</button><span id="s_wast">${w.count ? ` ${w.count} mesej disimpan · ${w.found || 0} mesyuarat dikesan` : ''}${w.err ? ` <span class="status-err">${esc(w.err)}</span>` : ''}</span></div>`;
+}
+function bindWaSettings(sh) {
+  const g = s => sh.querySelector(s);
+  const save = () => {
+    const sel = [...sh.querySelectorAll('[data-wag]')].filter(x => x.checked).map(x => x.dataset.wag);
+    const add = (g('#s_waadd') || {}).value; if (add && add.trim()) add.split(',').map(x => x.trim()).filter(Boolean).forEach(x => { if (!sel.includes(x)) sel.push(x); });
+    P.set('wa_groups', JSON.stringify(sel));
+  };
+  sh.querySelectorAll('[data-wag]').forEach(x => x.onchange = save);
+  if (g('#s_waadd')) g('#s_waadd').onchange = save;
+  if (g('#s_waacc')) g('#s_waacc').onclick = () => N && N.openWaAccess();
+  if (g('#s_wainfo')) g('#s_wainfo').onclick = () => N && N.openAppInfo();
+  if (g('#s_waan')) g('#s_waan').onclick = async () => {
+    save(); const st = g('#s_wast'); st.textContent = ' Menganalisis…';
+    const r = await nAsync('waAnalyze'); absorbPending(); render();
+    st.textContent = r.err ? ' Ralat: ' + r.err : ` ${r.found || 0} mesyuarat baharu dikesan`;
+  };
+}
+/* "Eksport sembang" WhatsApp dikongsi ke app -> sahkan import */
+function confirmWaImport(group) {
+  const el = document.createElement('div'); el.className = 'popbg';
+  el.innerHTML = `<div class="popcard sendc"><div class="bellic">💬</div><h3>Import sembang WhatsApp?</h3>
+    <div class="mt">${esc(String(group).replace(/^(whatsapp chat (with|-)|sembang whatsapp dengan)\s*/i, '').replace(/\.(txt|zip)$/i, ''))}</div>
+    <p>Mesej 30 hari terakhir akan disimpan & dianalisis oleh Claude untuk mengesan mesyuarat. Group ini juga akan dipilih untuk dibaca seterusnya.</p>
+    <button class="go">Import & kesan mesyuarat</button><div class="sub2"><button data-a="no">Batal</button></div></div>`;
+  $('#popups').appendChild(el);
+  el.querySelector('[data-a=no]').onclick = () => { el.remove(); nCall('waDiscardPending'); };
+  el.querySelector('.go').onclick = async () => {
+    el.querySelector('.go').disabled = true; el.querySelector('.go').textContent = 'Mengimport…';
+    const r = await nAsync('waImportPending');
+    el.remove(); absorbPending(); TAB = 'projek'; render();
+    toast(r.error ? 'Import gagal: ' + r.error : `💬 ${r.imported || 0} mesej diimport daripada "${r.group || ''}" · ${r.found || 0} mesyuarat dikesan`, 6000);
+  };
+}

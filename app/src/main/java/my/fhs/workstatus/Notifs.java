@@ -50,4 +50,14 @@ public final class Notifs {
                 .build();
         c.getSystemService(NotificationManager.class).notify(id, n);
     }
+
+    /** Mesyuarat baharu dikesan dalam group WhatsApp. */
+    public static void waMeeting(Context c, String group, org.json.JSONArray found) {
+        try {
+            org.json.JSONObject m = found.getJSONObject(0);
+            String t = m.optString("title") + " · " + m.optString("date") + (m.optString("start_time").isEmpty() ? "" : " " + m.optString("start_time"));
+            if (found.length() > 1) t += " (+" + (found.length() - 1) + ")";
+            info(c, 7300 + Math.abs(group.hashCode() % 500), "📅 Mesyuarat dari WhatsApp: " + group, t);
+        } catch (Exception ignored) { }
+    }
 }

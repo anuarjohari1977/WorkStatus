@@ -375,8 +375,8 @@ function mergeMeetings(list, source) {
       lead: m.organizer || (ex && ex.lead) || '', start_date: date, due_date: date, meeting_time: time || (ex && ex.meeting_time) || '',
       end_time: normTime(m.end_time), location: m.location || (ex && ex.location) || '',
       notes: (m.notes || (ex && ex.notes) || '') + (userNotes && m.notes && !String(m.notes).includes(userNotes) ? '\n\nNota saya:\n' + userNotes : ''),
-      remark: m.email_subject ? 'Emel: ' + m.email_subject : (ex && ex.remark) || '',
-      status: ex && !ex.deleted ? ex.status : 'IN_PROGRESS', source: m.ics_uid ? 'invite' : (source || 'email'), email_ref: m.email_ref || '',
+      remark: m.wa_group ? 'WhatsApp: ' + m.wa_group : m.email_subject ? 'Emel: ' + m.email_subject : (ex && ex.remark) || '',
+      status: ex && !ex.deleted ? ex.status : 'IN_PROGRESS', source: m.wa_group ? 'whatsapp' : m.ics_uid ? 'invite' : (source || 'email'), email_ref: m.email_ref || '',
       ics_uid: m.ics_uid || (ex && ex.ics_uid) || '', ics_seq: Math.max(seq, ex ? +ex.ics_seq || 0 : 0),
       deleted: 0, updated: Date.now(), done_date: ex ? ex.done_date : '',
     };
@@ -397,7 +397,7 @@ function mergeMeetings(list, source) {
 function absorbPending() {
   if (!N) return;
   let p = []; try { p = JSON.parse(N.takePendingMeetings() || '[]'); } catch (e) { }
-  if (p.length) { const r = mergeMeetings(p, 'email'); const msg = mergeMsg(r); if (msg) toast('📧 ' + msg, 4000); }
+  if (p.length) { const r = mergeMeetings(p, 'email'); const msg = mergeMsg(r); if (msg) toast((p.some(m => m.wa_group) ? '💬 WhatsApp: ' : '📧 ') + msg, 4000); }
 }
 function mergeMsg(r) {
   const a = [];
@@ -521,7 +521,7 @@ function vDashboard() {
     ${up.length ? up.slice(0, 12).map(m => mtgRow(m)).join('') : '<div class="empty">Tiada mesyuarat. Tekan + → Mesyuarat / Tampal emel</div>'}
   </div>`;
 }
-const srcBadge = m => (m.skip ? '<span class="src skipb">TIDAK TERLIBAT</span>' : '') + (m.source === 'invite' ? '<span class="src inv">JEMPUTAN</span>' : m.source === 'email' ? '<span class="src">EMEL</span>' : '');
+const srcBadge = m => (m.skip ? '<span class="src skipb">TIDAK TERLIBAT</span>' : '') + (m.source === 'invite' ? '<span class="src inv">JEMPUTAN</span>' : m.source === 'email' ? '<span class="src">EMEL</span>' : m.source === 'whatsapp' ? '<span class="src wa">WHATSAPP</span>' : '');
 function mtgRow(m) {
   const at = mAt(m), d = new Date(at), now = Date.now(), A = acked();
   const b1 = at - 864e5, b5 = at - 5 * 3600e3;
@@ -601,8 +601,14 @@ function vProjek() {
     </div>
     <div class="col vdiv">
       <div class="colhead m">◷ MESYUARAT <span class="cnt">${M.length}</span></div>
-      ${M.length ? `<div class="subhead" style="color:var(--amber)">AKAN DATANG [${M.length}]</div>` + M.map(mtgCard).join('')
-      : `<div class="empty">${FILTER === 'late' ? 'Tiada' : 'Tiada mesyuarat akan datang.<br>+ → Mesyuarat / Tampal emel'}</div>`}
+      ${(() => {
+        // atas: daripada emel (termasuk jemputan kalendar & manual) · bawah: daripada group WhatsApp
+        const ME = M.filter(m => m.source !== 'whatsapp'), MW = M.filter(m => m.source === 'whatsapp');
+        return `<div class="mtgsec em"><div class="subhead" style="color:var(--amber)">📧 DARIPADA EMEL · AKAN DATANG [${ME.length}]</div>
+          ${ME.length ? ME.map(mtgCard).join('') : `<div class="empty">${FILTER === 'late' ? 'Tiada' : 'Tiada mesyuarat akan datang daripada emel.'}</div>`}</div>
+        <div class="mtgsec wa"><div class="subhead" style="color:#25D366">💬 DARIPADA WHATSAPP · AKAN DATANG [${MW.length}]</div>
+          ${MW.length ? MW.map(mtgCard).join('') : `<div class="empty">${FILTER === 'late' ? 'Tiada' : (N && N.waAccess && !N.waAccess() ? 'Belum disambung ke WhatsApp.<br>⚙ Tetapan → WHATSAPP' : 'Tiada mesyuarat akan datang daripada group WhatsApp yang dipilih.')}</div>`}</div>`;
+      })()}
     </div>
   </div>`;
 }
@@ -1313,6 +1319,7 @@ function openSettings() {
     <div class="${scanErr ? 'status-err' : 'status-ok'}" id="s_ist">${scanErr ? esc(scanErr) : lastScan ? 'Imbasan terakhir ' + dmy(iso(new Date(lastScan))) + ' ' + hm(lastScan) : ''}</div>
 
     ${mailSettingsHtml()}
+    ${waSettingsHtml()}
 
     <h3>KALENDAR ANDROID</h3>
     <div class="note">Papar mesyuarat & task Status Kerja dalam app Kalendar telefon/tablet (Xiaomi Calendar, Google Calendar dll). Dikemas kini automatik setiap kali ada perubahan, termasuk pindaan & pembatalan dari emel. Ketik acara dalam kalendar untuk buka rekod dalam app ini.</div>
@@ -1363,6 +1370,7 @@ function openSettings() {
       sh.querySelector('#s_tpop').onclick = () => { close(); showReminder({ key: 'test|' + Date.now(), id: '', kind: '1D', title: 'Contoh: Mesyuarat Penyelarasan Projek', location: 'Bilik Mesyuarat Utama', at: Date.now() + 864e5 }); };
       sh.querySelector('#s_tnat').onclick = () => { if (N) { N.testReminder(); toast('Notifikasi ujian dihantar'); } };
       const saveMail = bindMailSettings(sh);
+      bindWaSettings(sh);
       sh.querySelector('#s_save').onclick = () => { saveAll(); saveCal(); saveMail(); close(); toast('Tetapan disimpan'); sync(); };
       const saveCal = () => {
         const tgt = sh.querySelector('#s_caltgt').value, oldT = P.get('cal_target') || 'local';
@@ -1459,6 +1467,7 @@ window.__onResume = () => {
 window.__onIntent = () => {
   if (!N) return;
   const sh = N.consumeShared(); if (sh) openPasteEmail(sh, !!P.get('claude_key'));
+  if (N.sharedWaGroup && N.sharedWaGroup()) confirmWaImport(N.sharedWaGroup());
   consumePendingVoice();
   const lm = N.consumeLaunch(); if (lm) { const m = DB.find(x => x.id === lm && !x.deleted); if (m) { TAB = m.type === 'meeting' || !isDone(m) ? 'projek' : 'siap'; render(); m.type === 'meeting' ? openMeetingEditor(m) : openTaskEditor(m); } }
 };

@@ -499,3 +499,7 @@ button.attchip{cursor:pointer;font-family:inherit;text-align:left}
 .scamrow.kept{border-color:rgba(255,176,32,.4);background:rgba(255,176,32,.06)}
 .scamrow .btn.sm{align-self:flex-start;padding:5px 10px;font-size:12px;margin-top:4px}
 #mo_scam{font-size:13px}
+.src.wa{background:rgba(37,211,102,.14);color:#25D366;border-color:rgba(37,211,102,.45)}
+.mtgsec{margin-bottom:10px}
+.mtgsec.wa{margin-top:18px;padding-top:12px;border-top:1px dashed rgba(37,211,102,.45)}
+.wagroups{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto;padding:6px 0}

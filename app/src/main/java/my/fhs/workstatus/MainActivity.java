@@ -113,7 +113,9 @@ public class MainActivity extends Activity {
 
     private void handleIntent(Intent i) {
         if (i == null) return;
-        if (Intent.ACTION_SEND.equals(i.getAction())) {
+        if (Intent.ACTION_SEND.equals(i.getAction()) && readWhatsAppExport(i)) {
+            // eksport sembang WhatsApp: diimport selepas pengguna sahkan dalam app
+        } else if (Intent.ACTION_SEND.equals(i.getAction())) {
             String sub = i.getStringExtra(Intent.EXTRA_SUBJECT);
             CharSequence txt = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
             String all = (sub == null ? "" : "SUBJEK: " + sub + "\n\n") + (txt == null ? "" : txt.toString());
@@ -131,6 +133,45 @@ public class MainActivity extends Activity {
         }
         String mid = i.getStringExtra("open_meeting");
         if (mid != null) bridge.launchMeeting = mid;
+    }
+
+    /** Fail "Eksport sembang" WhatsApp (.txt atau .zip berisi .txt) dikongsi ke app. */
+    private boolean readWhatsAppExport(Intent i) {
+        try {
+            android.net.Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (u == null) return false;
+            String sub = i.getStringExtra(Intent.EXTRA_SUBJECT);
+            String name = sub != null ? sub : String.valueOf(u.getLastPathSegment());
+            byte[] data;
+            try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[65536];
+                int n;
+                while (in != null && (n = in.read(buf)) > 0 && bo.size() < 30_000_000) bo.write(buf, 0, n);
+                data = bo.toByteArray();
+            }
+            String text = null;
+            if (data.length > 1 && data[0] == 'P' && data[1] == 'K') { // zip
+                try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(data))) {
+                    java.util.zip.ZipEntry e;
+                    while ((e = z.getNextEntry()) != null) {
+                        if (!e.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".txt")) continue;
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = z.read(buf)) > 0) bo.write(buf, 0, n);
+                        text = new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+                        if (sub == null) name = e.getName();
+                        break;
+                    }
+                }
+            } else text = new String(data, java.nio.charset.StandardCharsets.UTF_8);
+            if (text == null || !text.matches("(?s).{0,400}?\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4},?\\s+\\d{1,2}[:.]\\d{2}.*")) return false;
+            bridge.sharedWa = new String[]{name, text};
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     @Override
