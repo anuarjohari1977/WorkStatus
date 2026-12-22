@@ -24,6 +24,9 @@ public final class MimeUtil {
         public final StringBuilder plain = new StringBuilder();
         public final StringBuilder html = new StringBuilder();
         public final StringBuilder calendar = new StringBuilder();
+        /** Jika >= 0: simpan bait lampiran ke-n (urutan sama seperti attachments) dalam attBytes. */
+        public int wantAtt = -1;
+        public byte[] attBytes = null;
 
         public String text() {
             StringBuilder sb = new StringBuilder();
@@ -36,7 +39,10 @@ public final class MimeUtil {
 
     /** raw = bait mesej sebagai ISO-8859-1 (1 bait = 1 char) */
     public static Msg parse(String raw) {
-        Msg m = new Msg();
+        return parseInto(raw, new Msg());
+    }
+
+    public static Msg parseInto(String raw, Msg m) {
         Part p = splitPart(raw);
         m.subject = decodeWords(p.headers.getOrDefault("subject", ""));
         m.from = decodeWords(p.headers.getOrDefault("from", ""));
@@ -126,6 +132,10 @@ public final class MimeUtil {
             if (!inlineImg && !isCalPart(ctl, fname0)) {
                 long size = cte.contains("base64") ? p.body.replaceAll("[^A-Za-z0-9+/=]", "").length() * 3L / 4 : p.body.length();
                 m.attachments.add(new String[]{fname0, ctl.split(";")[0].trim(), String.valueOf(size)});
+                if (m.wantAtt == m.attachments.size() - 1) {
+                    m.attBytes = cte.contains("base64") ? b64(p.body) : cte.contains("quoted-printable") ? qp(p.body, false)
+                            : p.body.getBytes(StandardCharsets.ISO_8859_1);
+                }
             }
         }
         // imej sebaris (logo, tandatangan, screenshot dalam emel)

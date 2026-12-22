@@ -354,6 +354,48 @@ public class Bridge {
         }).start();
     }
 
+    // ---------- Lampiran: buka & lihat sahaja (tidak disimpan automatik) ----------
+    @JavascriptInterface
+    public void attOpen(int id, String mailId, int idx) {
+        new Thread(() -> {
+            JSONObject r;
+            try { r = AttachView.open(act, mailId, idx); }
+            catch (Exception e) {
+                r = new JSONObject();
+                try { r.put("ok", false); r.put("error", e.getMessage() == null ? e.toString() : e.getMessage()); } catch (Exception ignored) { }
+            }
+            cb(id, r);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void attPage(int id, int page, int width) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try { r.put("data", AttachView.pdfPage(page, width)); } catch (Exception e) { /* data kosong */ }
+            cb(id, r);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void attSave(int id) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try {
+                r.put("file", AttachView.saveToBox(act));
+                r.put("ok", true);
+            } catch (Exception e) {
+                try { r.put("ok", false); r.put("error", e.getMessage()); } catch (Exception ignored) { }
+            }
+            cb(id, r);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void attDiscard() {
+        AttachView.discard();
+    }
+
     @JavascriptInterface
     public String mailGroups() {
         return MailStore.groups(act).toString();

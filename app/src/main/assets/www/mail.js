@@ -107,7 +107,7 @@ function openMail(id, mode) {
     <div class="mleft">
       <div class="mhead"><div class="msj">${esc(m.subject || '(tiada subjek)')}</div>
         <div class="mmeta"><b>${esc(senderName(m))}</b> &lt;${esc(m.fromEmail || '')}&gt;<br>Kepada: ${esc(m.to || '')}${m.cc ? '<br>Sk: ' + esc(m.cc) : ''}<br>${esc(m.date || '')}${m.folder && m.folder !== 'INBOX' ? ` · 📁 ${esc(m.folder.replace(/^INBOX[./]/, ''))}` : ''}</div>
-        ${(m.att || []).length ? `<div class="matts">${m.att.map(a => { const [n, t, sz] = String(a).split('|'); const kb = Math.max(1, Math.round((+sz || 0) / 1024)); return `<span class="attchip">📎 ${esc(n)} <small>${kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'}</small></span>`; }).join('')}</div>` : ''}
+        ${(m.att || []).length ? `<div class="matts">${m.att.map((a, i) => { const [n, t, sz] = String(a).split('|'); const kb = Math.max(1, Math.round((+sz || 0) / 1024)); const saved = attSaved(m)[i]; return `<button type="button" class="attchip" data-att="${i}" title="Buka lampiran">📎 ${esc(n)} <small>${kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'}</small>${saved ? '<b class="attok">✓ Box</b>' : ''}</button>`; }).join('')}</div>` : ''}
         <div class="mtools"><select id="mo_grp">${groups.map(g => `<option ${g === m.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
 </div></div>
       <div class="epbody mframe" id="mo_body"></div>
@@ -134,9 +134,73 @@ function openMail(id, mode) {
     sh.querySelector('#mo_grp').onchange = e => { mailSet(m.id, 'group', e.target.value); mailSet(m.id, 'manualGroup', true); toast('Dipindah ke ' + e.target.value); render(); syncMailBox(); };
     const comp = sh.querySelector('#mo_comp');
     mountComposer(comp, m, mode || 'reply');
+    sh.querySelectorAll('[data-att]').forEach(b => b.onclick = () => openAttachment(comp, m, +b.dataset.att, sh));
     const obs = new MutationObserver(() => { if (!document.body.contains(sh)) { MAIL_OPEN = null; COMPOSER = null; obs.disconnect(); render(); } });
     obs.observe(document.getElementById('sheets'), { childList: true });
   }, 'wide');
+}
+/* ---------- lampiran: buka & lihat sahaja; pilih Simpan di Box atau Padam ---------- */
+function attSaved(m) { try { return JSON.parse(m.attBox || '{}') || {}; } catch (e) { return {}; } }
+function openAttachment(comp, m, idx, sheet) {
+  const [name, type, sz] = String((m.att || [])[idx] || '').split('|');
+  // ingat draf balasan supaya tidak hilang
+  const back = COMPOSER ? { mode: COMPOSER.mode, ins: COMPOSER.$c('#c_ins').value, body: COMPOSER.$c('#c_body').value } : { mode: 'reply' };
+  COMPOSER = null;
+  sheet.querySelectorAll('[data-att]').forEach(b => b.classList.toggle('on', +b.dataset.att === idx));
+  const kb = Math.max(1, Math.round((+sz || 0) / 1024));
+  comp.innerHTML = `<div class="attview">
+    <div class="ephead"><span class="updtab on">📎 LAMPIRAN</span><span class="sp"></span><button type="button" class="btn ghost" id="av_back">↩ Kembali ke balasan</button></div>
+    <div class="avhead"><div class="avname">${esc(name || 'lampiran')}</div><div class="avmeta">${esc(type || '')} · ${kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'}${attSaved(m)[idx] ? ' · <b class="attok">✓ telah disimpan di Box</b>' : ''}</div>
+      <div class="avnote">Lampiran hanya dibuka untuk dilihat — <b>tidak disimpan</b> dalam tablet atau Box melainkan anda pilih Simpan.</div>
+      <div class="avbtns"><button type="button" class="btn" id="av_save">☁ Simpan di Box</button><button type="button" class="btn danger" id="av_del">🗑 Padam</button></div>
+      <div class="status-err" id="av_err"></div></div>
+    <div class="avbody" id="av_body"><div class="mload">⏳ Membuka lampiran dari pelayan emel…</div></div></div>`;
+  const $a = s => comp.querySelector(s);
+  const close = msg => {
+    if (N && N.attDiscard) N.attDiscard();
+    sheet.querySelectorAll('[data-att]').forEach(b => b.classList.remove('on'));
+    if (document.body.contains(comp)) mountComposer(comp, m, back.mode || 'reply', back);
+    if (msg) toast(msg);
+  };
+  $a('#av_back').onclick = () => close();
+  $a('#av_del').onclick = () => close('🗑 Lampiran dipadam dari paparan — tiada apa disimpan');
+  $a('#av_save').onclick = async () => {
+    const b = $a('#av_save'); b.disabled = true; b.textContent = 'Menyimpan…';
+    const r = await nAsync('attSave');
+    b.disabled = false; b.textContent = '☁ Simpan di Box';
+    if (!r.ok) { $a('#av_err').textContent = 'Gagal simpan: ' + (r.error || ''); return; }
+    const sv = attSaved(m); sv[idx] = r.file; m.attBox = JSON.stringify(sv); MAILS_T = 0;
+    const chip = sheet.querySelector(`[data-att="${idx}"]`); if (chip && !chip.querySelector('.attok')) chip.insertAdjacentHTML('beforeend', '<b class="attok">✓ Box</b>');
+    $a('.avmeta').insertAdjacentHTML('beforeend', ' · <b class="attok">✓ telah disimpan di Box</b>');
+    toast('☁ Disimpan di Box: ' + r.file, 4000); syncMailBox();
+  };
+  if (!N || !N.attOpen) { $a('#av_body').innerHTML = '<div class="empty">Paparan lampiran hanya dalam app Android.</div>'; return; }
+  nAsync('attOpen', m.id, idx).then(async r => {
+    const body = $a('#av_body'); if (!body) return;
+    if (!r.ok) { body.innerHTML = `<div class="empty">⚠ Tidak dapat membuka lampiran: ${esc(r.error || '')}</div>`; return; }
+    if (r.kind === 'image') body.innerHTML = `<img class="avimg" src="${r.data}" alt="${esc(r.name)}">`;
+    else if (r.kind === 'text') body.innerHTML = `<pre class="avtext">${esc(r.text)}</pre>`;
+    else if (r.kind === 'html' || r.kind === 'htmldoc') {
+      const fr = document.createElement('iframe');
+      fr.setAttribute('sandbox', 'allow-same-origin'); fr.className = 'pvframe avframe';
+      fr.srcdoc = r.kind === 'htmldoc' ? r.html : `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:Roboto,Arial,sans-serif;font-size:14px;color:#202124;margin:14px;line-height:1.5}table{border-collapse:collapse;margin:8px 0}td{border:1px solid #d0d5dd;padding:4px 8px;vertical-align:top;white-space:pre-wrap}.tw{overflow:auto}h3{margin:16px 0 6px;font-size:15px}.slide{border:1px solid #d0d5dd;border-radius:8px;padding:10px 14px;margin:0 0 12px}.sn{font-size:12px;color:#667085;margin-bottom:4px}</style></head><body>${r.html}</body></html>`;
+      fr.onload = () => { try { fr.style.height = Math.max(500, fr.contentDocument.documentElement.scrollHeight + 8) + 'px'; } catch (e) { } };
+      body.innerHTML = ''; body.appendChild(fr);
+    } else if (r.kind === 'pdf') {
+      body.innerHTML = `<div class="avpages"></div><div class="mload" id="av_pl">Halaman 0 / ${r.pages}</div>`;
+      const wrap = body.querySelector('.avpages'), w = Math.round(Math.min(1600, (body.clientWidth || 700) * (window.devicePixelRatio || 1.5)));
+      for (let p = 0; p < r.pages; p++) {
+        if (!document.body.contains(body)) return; // ditutup
+        const pg = await nAsync('attPage', p, w);
+        if (!document.body.contains(body) || !pg.data) break;
+        wrap.insertAdjacentHTML('beforeend', `<img class="avpage" src="${pg.data}" alt="Halaman ${p + 1}">`);
+        const pl = body.querySelector('#av_pl'); if (pl) pl.textContent = p + 1 < r.pages ? `Halaman ${p + 1} / ${r.pages}…` : `${r.pages} halaman`;
+      }
+    } else body.innerHTML = `<div class="empty">Pratonton tidak tersedia untuk jenis fail ini (${esc(r.type || r.name)}).<br>Anda boleh <b>Simpan di Box</b> untuk dibuka di komputer, atau <b>Padam</b>.</div>`;
+  });
+  // tutup emel = lampiran dibuang dari memori
+  const obs = new MutationObserver(() => { if (!document.body.contains(sheet)) { if (N && N.attDiscard) N.attDiscard(); obs.disconnect(); } });
+  obs.observe(document.getElementById('sheets'), { childList: true });
 }
 function openComposer(m, mode) {
   openSheet(mode === 'new' ? 'EMEL BARU' : 'BALAS EMEL', `<div class="eprev solo" id="nc_comp"></div>`, (sh) => {

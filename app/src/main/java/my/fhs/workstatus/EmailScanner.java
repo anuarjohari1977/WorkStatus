@@ -248,6 +248,33 @@ public final class EmailScanner {
         return res;
     }
 
+    /**
+     * Ambil SATU lampiran terus dari pelayan emel (tidak disimpan dalam tablet).
+     * mailId = "folder:uidvalidity:uid", idx = kedudukan dalam senarai lampiran. meta[0]=nama, meta[1]=jenis.
+     */
+    public static byte[] fetchAttachment(Context c, String mailId, int idx, String[] meta) throws Exception {
+        int b = mailId.lastIndexOf(':'), a = b > 0 ? mailId.lastIndexOf(':', b - 1) : -1;
+        if (a <= 0) throw new Exception("ID emel tidak sah");
+        String folder = mailId.substring(0, a), uid = mailId.substring(b + 1);
+        Imap imap = new Imap(Prefs.get(c, "imap_host", "").trim(), Prefs.integer(c, "imap_port", 993));
+        try {
+            imap.cmd("LOGIN " + q(Prefs.get(c, "imap_user", "").trim()) + " " + q(Prefs.get(c, "imap_pass", "")));
+            imap.cmd("EXAMINE " + q(folder));
+            Resp fr = imap.cmd("UID FETCH " + uid + " (BODY.PEEK[])");
+            if (fr.literals.isEmpty()) throw new Exception("Emel tidak dijumpai di pelayan (mungkin telah dipindah/dipadam)");
+            MimeUtil.Msg m = new MimeUtil.Msg();
+            m.wantAtt = idx;
+            MimeUtil.parseInto(new String(fr.literals.get(0), StandardCharsets.ISO_8859_1), m);
+            try { imap.cmd("LOGOUT"); } catch (Exception ignored) { }
+            if (m.attBytes == null || idx >= m.attachments.size()) throw new Exception("Lampiran tidak dijumpai dalam emel");
+            meta[0] = m.attachments.get(idx)[0];
+            meta[1] = m.attachments.get(idx)[1];
+            return m.attBytes;
+        } finally {
+            imap.close();
+        }
+    }
+
     /** Simpan emel yang dihantar ke folder Sent (cari folder \\Sent / "Sent" / "INBOX.Sent"). */
     public static String appendToSent(Context c, String mime) throws Exception {
         String host = Prefs.get(c, "imap_host", "").trim();

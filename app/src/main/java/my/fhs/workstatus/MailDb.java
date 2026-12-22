@@ -468,6 +468,21 @@ public final class MailDb {
         for (JSONObject e : l) rows.put(e);
     }
 
+    /** Muat naik satu fail (cth. lampiran yang dipilih pengguna) ke share Box emel. */
+    public static int putFile(Context c, String name, byte[] data, String type) {
+        BoxStore.Share s = BoxStore.share(c);
+        if (s == null) return -1;
+        int mode = Prefs.integer(c, "box_mode", 0);
+        Http.Bin p = Http.bin("PUT", url(s, mode, encName(name)), hdr(s, mode, type), data, 300000);
+        if (p.status == 401 || p.status == 403 || p.status >= 500) {
+            mode = 1 - mode;
+            Http.Bin p2 = Http.bin("PUT", url(s, mode, encName(name)), hdr(s, mode, type), data, 300000);
+            if (p2.status >= 200 && p2.status < 300) Prefs.put(c, "box_mode", String.valueOf(mode));
+            return p2.status;
+        }
+        return p.status;
+    }
+
     // ------------------------------------------------------------------ buang fail lama dalam Box
 
     /**
