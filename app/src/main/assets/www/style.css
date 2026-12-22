@@ -490,6 +490,9 @@ button.attchip{cursor:pointer;font-family:inherit;text-align:left}
 .avbody{cursor:zoom-in;position:relative}
 .avbody.zoom{position:fixed;inset:0;z-index:9999;margin:0;padding:52px 10px 20px;background:#0B1022;overflow:auto;cursor:zoom-out;-webkit-overflow-scrolling:touch}
 .avbody.zoom .avimg,.avbody.zoom .avpage{max-width:none;width:100%}
-.avbody.zoom .avframe{min-height:calc(100vh - 80px)}
+.avbody.zoom .avframe{min-height:calc(100vh - 80px);width:100%;display:block}
 .avzhint{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:10000;background:rgba(255,176,32,.95);color:#1B1300;font-family:var(--mono);font-size:12.5px;font-weight:700;padding:8px 14px;border-radius:20px;pointer-events:none;box-shadow:0 4px 18px rgba(0,0,0,.5)}
 .avnote:after{content:" Ketik paparan untuk skrin penuh.";color:var(--dim)}
+.scamlog{display:flex;flex-direction:column;gap:6px;margin-top:6px;max-height:320px;overflow:auto}
+.scamrow{border:1px solid rgba(255,77,109,.35);background:rgba(255,77,109,.06);border-radius:8px;padding:8px 10px;font-size:12.5px;display:flex;flex-direction:column;gap:2px}
+.scamrow span{color:var(--dim);font-family:var(--mono);font-size:11.5px}.scamrow i{color:#FFB3C1;font-style:normal}

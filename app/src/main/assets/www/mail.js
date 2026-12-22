@@ -165,6 +165,18 @@ function toggleAttZoom(el) {
 }
 /* tutup paparan penuh (cth. emel ditutup ketika lampiran sedang dibesarkan) */
 function closeAttZoom() { document.querySelectorAll('body > .avbody.zoom').forEach(el => { if (el._ph && el._ph.isConnected) toggleAttZoom(el); else el.remove(); }); }
+/* Muatkan dokumen (Word/Excel/PowerPoint/HTML) ke lebar penuh panel atau skrin: tiada bahagian terpotong */
+function fitAttFrame(fr) {
+  try {
+    const d = fr.contentDocument; if (!d || !d.body) return;
+    d.body.style.zoom = 1;
+    d.body.style.margin = fr.closest('.zoom') ? '18px 22px' : '14px';
+    const cw = fr.clientWidth || fr.parentNode.clientWidth, sw = d.documentElement.scrollWidth;
+    const z = sw > cw + 2 ? Math.max(0.35, cw / sw) : 1;
+    d.body.style.zoom = z;
+    fr.style.height = Math.max(fr.closest('.zoom') ? window.innerHeight - 80 : 500, Math.ceil(d.documentElement.scrollHeight) + 12) + 'px';
+  } catch (e) { }
+}
 function attSaved(m) { try { return JSON.parse(m.attBox || '{}') || {}; } catch (e) { return {}; } }
 function openAttachment(comp, m, idx, sheet) {
   const [name, type, sz] = String((m.att || [])[idx] || '').split('|');
@@ -211,9 +223,9 @@ function openAttachment(comp, m, idx, sheet) {
     else if (r.kind === 'html' || r.kind === 'htmldoc') {
       const fr = document.createElement('iframe');
       fr.setAttribute('sandbox', 'allow-same-origin'); fr.className = 'pvframe avframe';
-      fr.srcdoc = r.kind === 'htmldoc' ? r.html : `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:Roboto,Arial,sans-serif;font-size:14px;color:#202124;margin:14px;line-height:1.5}table{border-collapse:collapse;margin:8px 0}td{border:1px solid #d0d5dd;padding:4px 8px;vertical-align:top;white-space:pre-wrap}.tw{overflow:auto}h3{margin:16px 0 6px;font-size:15px}.slide{border:1px solid #d0d5dd;border-radius:8px;padding:10px 14px;margin:0 0 12px}.sn{font-size:12px;color:#667085;margin-bottom:4px}</style></head><body>${r.html}</body></html>`;
+      fr.srcdoc = r.kind === 'htmldoc' ? r.html : `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:Roboto,Arial,sans-serif;font-size:14px;color:#202124;margin:14px;line-height:1.5}table{border-collapse:collapse;margin:8px 0;max-width:none}td{border:1px solid #d0d5dd;padding:4px 8px;vertical-align:top;white-space:pre-wrap;overflow-wrap:break-word;min-width:60px;max-width:420px}.tw{overflow:visible}h3{margin:16px 0 6px;font-size:15px}.slide{border:1px solid #d0d5dd;border-radius:8px;padding:10px 14px;margin:0 0 12px}.sn{font-size:12px;color:#667085;margin-bottom:4px}</style></head><body>${r.html}</body></html>`;
       fr.onload = () => {
-        try { fr.style.height = Math.max(500, fr.contentDocument.documentElement.scrollHeight + 8) + 'px'; } catch (e) { }
+        fitAttFrame(fr);
         // ketikan di dalam dokumen juga membesar / mengecilkan paparan
         try { fr.contentDocument.addEventListener('click', ev => { if (!ev.target.closest('a')) toggleAttZoom(body); }); } catch (e) { }
       };
@@ -457,6 +469,21 @@ function consumePendingVoice() {
   else setTimeout(() => handleVoiceCommand(v), 300);
 }
 
+/* ---------- emel scam: kesan & padam kekal ---------- */
+let scamRunning = false;
+async function runScamScan(manual) {
+  if (!N || !N.scamScan || scamRunning) return null;
+  scamRunning = true;
+  try {
+    const r = await nAsync('scamScan');
+    if (r.deleted > 0) {
+      toast(`🛡 ${r.deleted} emel scam / mencurigakan dipadam kekal`, 5000);
+      loadMails(true); if (TAB === 'emel' && !MAIL_OPEN && !COMPOSER) render(); syncMailBox();
+    } else if (manual) toast(`🛡 ${r.checked || 0} emel disemak — tiada scam ditemui`, 4000);
+    return r;
+  } finally { scamRunning = false; }
+}
+
 /* ---------- simpan data emel ke Box (Nextcloud) ---------- */
 const mailboxCfg = () => ({ url: P.get('mailbox_url') || DEFAULT_MAILBOX, pass: P.get('mailbox_pass'), file: MAIL_FILE });
 let mailSyncing = false, mailSyncTimer = null;
@@ -501,6 +528,14 @@ function mailSettingsHtml() {
       <textarea id="s_mgroups" style="min-height:120px;font-family:var(--mono);font-size:13px">${esc(gtxt)}</textarea></div>
     <div class="actions"><button class="btn" id="s_mregroup">Simpan & kelaskan semula semua emel</button></div>
 
+    <h3>🛡 EMEL SCAM / MENCURIGAKAN</h3>
+    <label class="toggle"><input type="checkbox" id="s_scam" ${P.get('scam_auto') === '0' ? '' : 'checked'}> Kesan & <b>padam kekal</b> emel scam / phishing secara automatik (tanpa bertanya)</label>
+    <div class="note">Disemak: pengesahan SPF/DKIM/DMARC, Reply-To, nama syarikat vs domain, pautan menipu / alamat IP, butang PDF palsu, kata kunci penipuan, pengirim tidak dikenali — kemudian disahkan oleh Claude (dipadam hanya jika Claude ≥ 80% yakin scam).
+      <br><b>Tidak sekali-kali dipadam:</b> emel dari domain anda sendiri, domain yang pernah anda emel/balas, domain kumpulan (Bank, HP, Canon, KPM, JPS), emel yang anda balas atau pindah kumpulan.</div>
+    <div class="fld"><label>Domain selamat tambahan (tidak akan dipadam)</label><input id="s_scamwl" value="${v('scam_whitelist')}" placeholder="cth. crowley.com, vendor.com.my"></div>
+    <div class="actions"><button class="btn" id="s_scamrun">Semak semua emel sekarang</button><span id="s_scamst"></span></div>
+    ${(() => { let log = []; try { log = JSON.parse(P.get('scam_log') || '[]'); } catch (e) { } return log.length ? `<div class="subhead">DIPADAM (${log.length})</div><div class="scamlog">${log.slice(0, 50).map(k => `<div class="scamrow"><b>${esc(k.subject || '(tiada subjek)')}</b><span>${esc(k.from || '')} · ${k.ts ? new Date(k.ts).toLocaleDateString('ms-MY') : ''}</span><i>${esc(k.reason || '')}</i></div>`).join('')}</div>` : '<div class="note">Belum ada emel scam dipadam.</div>'; })()}
+
     <h3>DATA EMEL · BOX</h3>
     <div class="fld"><label>Link share Box untuk data emel</label><input id="s_mbox" value="${esc(P.get('mailbox_url') || DEFAULT_MAILBOX)}"></div>
     <div class="fld"><label>Kata laluan share (jika ada)</label><input id="s_mboxp" type="password" value="${v('mailbox_pass')}"></div>
@@ -527,6 +562,7 @@ function bindMailSettings(sh) {
     P.set('smtp_host', g('#s_shost').value.trim()); P.set('smtp_port', g('#s_sport').value); P.set('smtp_pass', g('#s_spass').value);
     P.set('mail_footer', g('#s_mfoot').checked ? '1' : '0');
     P.set('mailbox_url', g('#s_mbox').value.trim()); P.set('mailbox_pass', g('#s_mboxp').value);
+    P.set('scam_auto', g('#s_scam').checked ? '1' : '0'); P.set('scam_whitelist', g('#s_scamwl').value.trim());
     P.set('voice_lang', g('#s_vlang').value); P.set('wake_phrase', g('#s_wphrase').value.trim() || 'status kerja');
     const lines = g('#s_mgroups').value.split('\n').map(l => l.trim()).filter(Boolean);
     if (lines.length) P.set('mail_groups', JSON.stringify(lines.map(l => {
@@ -535,6 +571,7 @@ function bindMailSettings(sh) {
       return { name: l.slice(0, i).trim(), rules: (j >= 0 ? rest.slice(0, j) : rest).trim(), hint: j >= 0 ? rest.slice(j + 1).trim() : '' };
     })));
   };
+  g('#s_scamrun').onclick = async () => { save(); const st = g('#s_scamst'); st.textContent = ' Menyemak…'; const r = await runScamScan(true); st.textContent = r && !r.error ? ` ${r.checked || 0} disemak · ${r.deleted || 0} dipadam` : ' Gagal'; };
   g('#s_mregroup').onclick = async () => { save(); toast('Claude sedang mengelaskan semula…'); const r = await nAsync('mailClassify', true); toast(r.ok ? `${r.count} emel dikelaskan semula` : 'Gagal'); syncMailBox(); };
   g('#s_mboxsync').onclick = async () => { save(); const st = g('#s_mboxst'); st.className = ''; st.textContent = 'Menyegerak…'; await doSyncMailBox(); const e = P.get('mailbox_err'); st.className = e ? 'status-err' : 'status-ok'; st.textContent = e || `OK — ${MAILS.length} emel disimpan dalam ${MAIL_FILE} (${((+P.get('maildb_bytes') || 0) / 1048576).toFixed(2)} MB)`; };
   const mic = g('#s_mic'); if (mic) mic.onclick = () => N.requestMic();

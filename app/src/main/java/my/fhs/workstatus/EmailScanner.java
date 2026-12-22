@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -215,7 +216,13 @@ public final class EmailScanner {
 
             MailDb.saveNow(c);
             final Context app = c.getApplicationContext();
-            new Thread(() -> { MailDb.syncBox(app); MailDb.cleanupBox(app); if ("1".equals(Prefs.get(app, "maildb_dirty", ""))) MailDb.syncBox(app); }).start(); // CSV -> Box
+            new Thread(() -> {
+                try {
+                    JSONObject sg = ScamGuard.run(app); // emel scam -> padam kekal
+                    if (sg.optInt("deleted") > 0) Prefs.put(app, "scam_new", String.valueOf(Prefs.integer(app, "scam_new", 0) + sg.optInt("deleted")));
+                } catch (Throwable ignored) { }
+                MailDb.syncBox(app); MailDb.cleanupBox(app); if ("1".equals(Prefs.get(app, "maildb_dirty", ""))) MailDb.syncBox(app);
+            }).start(); // CSV -> Box
             EmailStore.cleanup(c, (Math.max(30, days) + 14L) * 24 * 3600_000L);
             addPending(c, found);
             CalendarSync.addFromEmail(c, found);
@@ -273,6 +280,60 @@ public final class EmailScanner {
         } finally {
             imap.close();
         }
+    }
+
+    /**
+     * PADAM KEKAL emel dari pelayan (\\Deleted + EXPUNGE). id = "folder:uidvalidity:uid".
+     * Keselamatan: emel hanya dipadam jika UIDVALIDITY folder masih sama (UID merujuk emel yang sama).
+     * Pulangkan id yang berjaya dipadam (atau sudah tiada di pelayan).
+     */
+    public static synchronized Set<String> deletePermanently(Context c, List<String> ids) {
+        Set<String> gone = new HashSet<>();
+        Map<String, List<String[]>> byFolder = new java.util.LinkedHashMap<>();
+        for (String id : ids) {
+            int b = id.lastIndexOf(':'), a = b > 0 ? id.lastIndexOf(':', b - 1) : -1;
+            if (a <= 0) continue;
+            byFolder.computeIfAbsent(id.substring(0, a), k -> new ArrayList<>()).add(new String[]{id, id.substring(a + 1, b), id.substring(b + 1)});
+        }
+        if (byFolder.isEmpty()) return gone;
+        Imap imap = null;
+        try {
+            imap = new Imap(Prefs.get(c, "imap_host", "").trim(), Prefs.integer(c, "imap_port", 993));
+            imap.cmd("LOGIN " + q(Prefs.get(c, "imap_user", "").trim()) + " " + q(Prefs.get(c, "imap_pass", "")));
+            boolean uidplus = false;
+            try {
+                for (String l : imap.cmd("CAPABILITY").lines) if (l.toUpperCase(Locale.ROOT).contains("UIDPLUS")) uidplus = true;
+            } catch (Exception ignored) { }
+            for (Map.Entry<String, List<String[]>> f : byFolder.entrySet()) {
+                String uv = "";
+                try {
+                    Resp sel = imap.cmd("SELECT " + q(f.getKey()));
+                    for (String l : sel.lines) {
+                        Matcher mv = Pattern.compile("UIDVALIDITY (\\d+)").matcher(l);
+                        if (mv.find()) uv = mv.group(1);
+                    }
+                } catch (Exception e) { continue; }
+                StringBuilder set = new StringBuilder();
+                List<String> these = new ArrayList<>();
+                for (String[] x : f.getValue()) {
+                    if (!x[1].equals(uv)) continue; // UID sudah tidak sah: jangan sentuh
+                    set.append(set.length() > 0 ? "," : "").append(x[2]);
+                    these.add(x[0]);
+                }
+                if (set.length() == 0) continue;
+                try {
+                    imap.cmd("UID STORE " + set + " +FLAGS.SILENT (\\Deleted)");
+                    if (uidplus) imap.cmd("UID EXPUNGE " + set);
+                    else imap.cmd("EXPUNGE");
+                    gone.addAll(these);
+                } catch (Exception ignored) { }
+            }
+            try { imap.cmd("LOGOUT"); } catch (Exception ignored) { }
+        } catch (Exception ignored) {
+        } finally {
+            if (imap != null) try { imap.close(); } catch (Exception ignored) { }
+        }
+        return gone;
     }
 
     /** Simpan emel yang dihantar ke folder Sent (cari folder \\Sent / "Sent" / "INBOX.Sent"). */

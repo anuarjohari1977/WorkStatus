@@ -417,7 +417,7 @@ async function scanEmail(manual) {
   scanning = false;
   absorbPending();
   if (!r.ok) { if (manual) toast('Imbas emel gagal: ' + r.error, 4500); return r; }
-  loadMails(true); if (TAB === 'emel') render(); syncMailBox();
+  loadMails(true); if (TAB === 'emel') render(); syncMailBox(); setTimeout(() => runScamScan(false), 2000);
   if (manual) toast(`Imbas: ${r.scanned} emel · ${r.invites || 0} jemputan kalendar · ${r.found} mesyuarat${r.warning ? ' — ' + r.warning : ''}`, 5000);
   render();
   return r;
@@ -1483,6 +1483,9 @@ function init() {
     setTimeout(async () => { const r = await nAsync('mailClassify', true); if (r.ok && r.count) { toast(`🏷 ${r.count} emel dikelaskan semula (semak pengirim, penerima & folder)`, 4000); loadMails(true); if (TAB === 'emel') render(); syncMailBox(); } }, 3000);
   }
   // v5.4: semua emel 6 bulan + kumpulan Bank / HP / Canon + kandungan emel dipindah ke Box
+  // v5.11: semak semua emel untuk scam / phishing sekali (padam kekal), kemudian setiap imbasan
+  setTimeout(() => runScamScan(false), 15000);
+  if (N && N.getPref('scam_new') && +N.getPref('scam_new') > 0) { toast(`🛡 ${N.getPref('scam_new')} emel scam dipadam kekal semasa imbasan latar`, 5000); P.set('scam_new', ''); }
   if (N && P.get('mig_6mo') !== '1') {
     P.set('mig_6mo', '1'); P.set('mig_rules1', '1'); P.set('mig_rules3', '1');
     if ((+P.get('imap_days') || 0) < 180) P.set('imap_days', '180');

@@ -16,6 +16,8 @@ public final class MimeUtil {
 
     public static final class Msg {
         public String subject = "", from = "", to = "", cc = "", date = "", messageId = "", replyTo = "", references = "", inReplyTo = "";
+        /** Ringkasan pengesahan pengirim: "spf=pass dkim=fail dmarc=fail" (dari Authentication-Results). */
+        public String auth = "";
         /** Imej dalam emel: Content-ID -> data URI (untuk paparan emel asal) */
         public final Map<String, String> images = new LinkedHashMap<>();
         public int imageBytes = 0;
@@ -53,6 +55,14 @@ public final class MimeUtil {
         m.inReplyTo = p.headers.getOrDefault("in-reply-to", "").trim();
         m.date = p.headers.getOrDefault("date", "");
         m.messageId = p.headers.getOrDefault("message-id", "").trim();
+        String ar = (p.headers.getOrDefault("authentication-results", "") + " " + p.headers.getOrDefault("arc-authentication-results", "")
+                + " spf=" + p.headers.getOrDefault("received-spf", "").trim().split("\\s+")[0]).toLowerCase(Locale.ROOT);
+        StringBuilder au = new StringBuilder();
+        for (String k : new String[]{"spf", "dkim", "dmarc"}) {
+            Matcher am = Pattern.compile("\\b" + k + "=([a-z]+)").matcher(ar);
+            if (am.find() && !am.group(1).isEmpty()) au.append(au.length() > 0 ? " " : "").append(k).append('=').append(am.group(1));
+        }
+        m.auth = au.toString();
         walk(p, m, 0);
         return m;
     }

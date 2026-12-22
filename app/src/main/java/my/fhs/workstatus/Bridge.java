@@ -397,6 +397,15 @@ public class Bridge {
         AttachView.discard();
     }
 
+    /** Semak & padam kekal emel scam / mencurigakan. */
+    @JavascriptInterface
+    public void scamScan(int id) {
+        new Thread(() -> {
+            JSONObject r = ScamGuard.run(act);
+            cb(id, r);
+        }).start();
+    }
+
     @JavascriptInterface
     public boolean mailReady() {
         return MailDb.loaded();

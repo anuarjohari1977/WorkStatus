@@ -154,6 +154,7 @@ public final class MailStore {
             e.put("snippet", flat.length() > 220 ? flat.substring(0, 220) + "…" : flat);
             e.put("read", seen);
             e.put("qaddr", quotedAddrs(text));
+            if (!m.auth.isEmpty()) e.put("auth", m.auth);
             loadOwn(c);
             String rg = ruleGroup(e, groups(c), null);
             e.put("group", rg == null ? "" : rg);
@@ -205,6 +206,29 @@ public final class MailStore {
             }
         }
         return new JSONObject();
+    }
+
+    /** Buang emel dari pangkalan data (cth. selepas dipadam kekal dari pelayan). */
+    public static synchronized void removeIds(Context c, java.util.Set<String> ids) {
+        if (ids == null || ids.isEmpty()) return;
+        JSONArray a = list(c), out = new JSONArray();
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject e = a.optJSONObject(i);
+            if (e != null && !ids.contains(e.optString("id"))) out.put(e);
+        }
+        write(c, out);
+    }
+
+    /** Tetapkan satu medan bagi banyak emel sekaligus. */
+    public static synchronized void markField(Context c, List<String> ids, String field, Object value) {
+        if (ids == null || ids.isEmpty()) return;
+        java.util.Set<String> s = new java.util.HashSet<>(ids);
+        JSONArray a = list(c);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject e = a.optJSONObject(i);
+            if (e != null && s.contains(e.optString("id"))) set(e, field, value);
+        }
+        write(c, a);
     }
 
     public static JSONArray groups(Context c) {
