@@ -72,9 +72,27 @@ public class MainActivity extends Activity {
                 } else {
                     i = new Intent(Intent.ACTION_GET_CONTENT);
                     i.addCategory(Intent.CATEGORY_OPENABLE);
-                    i.setType("image/*");
+                    // jenis fail ikut "accept" (gambar, atau fail eksport WhatsApp .txt/.zip, PDF …)
+                    java.util.List<String> mimes = new java.util.ArrayList<>();
+                    boolean onlyImages = true;
+                    String[] acc = params.getAcceptTypes();
+                    if (acc != null) for (String a0 : acc) for (String t : String.valueOf(a0).split(",")) {
+                        t = t.trim().toLowerCase(java.util.Locale.ROOT);
+                        if (t.isEmpty()) continue;
+                        if (!t.startsWith("image/")) onlyImages = false;
+                        if (t.equals(".txt")) t = "text/plain";
+                        else if (t.equals(".zip")) t = "application/zip";
+                        else if (t.equals(".pdf")) t = "application/pdf";
+                        if (t.contains("/") && !mimes.contains(t)) mimes.add(t);
+                    }
+                    if (onlyImages || mimes.isEmpty()) i.setType("image/*");
+                    else {
+                        i.setType("*/*");
+                        if (!mimes.contains("application/x-zip-compressed") && mimes.contains("application/zip")) mimes.add("application/x-zip-compressed");
+                        i.putExtra(Intent.EXTRA_MIME_TYPES, mimes.toArray(new String[0]));
+                    }
                     if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                    i = Intent.createChooser(i, "Pilih gambar");
+                    i = Intent.createChooser(i, onlyImages ? "Pilih gambar" : "Pilih fail");
                 }
                 try {
                     startActivityForResult(i, PICK_IMAGE);

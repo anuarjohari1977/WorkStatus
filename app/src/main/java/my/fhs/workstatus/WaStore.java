@@ -31,8 +31,8 @@ import java.util.regex.Pattern;
 public final class WaStore {
     private WaStore() {}
 
-    private static final int MAX = 3000;
-    private static final long KEEP_MS = 45L * 24 * 3600_000L;
+    private static final int MAX = 12000;
+    private static final long KEEP_MS = 75L * 24 * 3600_000L;
     static final Pattern MEETING_HINT = Pattern.compile(
             "(?i)\\b(mesyuarat|meeting|mtg|taklimat|bengkel|workshop|perbincangan|perjumpaan|jumpa|sesi|briefing|discussion|"
                     + "teams|zoom|webex|google meet|meet\\.google|pautan|link|jemputan|invite|agenda|minit|esok|lusa|pagi|petang|"
@@ -193,27 +193,39 @@ public final class WaStore {
                 tr.append('[').append(f.format(new java.util.Date(x.optLong("ts")))).append("] ")
                         .append(x.optString("s").isEmpty() ? "" : x.optString("s") + ": ").append(x.optString("t")).append('\n');
             }
-            // had panjang: simpan bahagian TERKINI perbualan (Claude baca ~12 ribu aksara)
-            if (tr.length() > 11000) {
-                int cut = tr.indexOf("\n", tr.length() - 11000);
-                tr.delete(0, cut < 0 ? tr.length() - 11000 : cut + 1);
+            // perbualan panjang (cth. import 60 hari): pecah kepada bahagian ~10 ribu aksara,
+            // hanya bahagian yang menyebut mesyuarat/masa dihantar ke Claude (terkini dahulu, maks 12)
+            List<String> chunks = new ArrayList<>();
+            StringBuilder cur = new StringBuilder();
+            for (String line : tr.toString().split("\n")) {
+                if (cur.length() + line.length() > 10000 && cur.length() > 0) { chunks.add(cur.toString()); cur.setLength(0); }
+                cur.append(line).append('\n');
             }
+            if (cur.length() > 0) chunks.add(cur.toString());
+            List<String> todo = new ArrayList<>();
+            for (int k = chunks.size() - 1; k >= 0 && todo.size() < 12; k--)
+                if (MEETING_HINT.matcher(chunks.get(k)).find()) todo.add(chunks.get(k));
             try {
-                String body = "Ini perbualan GROUP WHATSAPP (bukan emel). Masa setiap mesej dalam kurungan [ ]. "
-                        + "Tarikh relatif (esok, Khamis ini) dikira daripada masa mesej itu dihantar, bukan hari ini. "
-                        + "Abaikan perbualan biasa; hanya ekstrak mesyuarat/taklimat/perjumpaan kerja yang jelas (termasuk pindaan & pembatalan).\n\n" + tr;
-                JSONArray ms = ClaudeClient.extractMeetings(c, "Group WhatsApp: " + gname, "WhatsApp", "", body);
                 JSONArray outFound = new JSONArray();
-                String preview = chatHtml(gname, tr.toString());
-                for (int i = 0; i < ms.length(); i++) {
-                    JSONObject mt = ms.getJSONObject(i);
-                    mt.put("email_ref", "wa:" + gnorm);
-                    mt.put("email_subject", "WhatsApp: " + gname);
-                    mt.put("email_from", "WhatsApp");
-                    mt.put("wa_group", gname);
-                    mt.put("id", ReminderScheduler.emailMeetingId(mt));
-                    EmailStore.save(c, mt.optString("id"), "html", preview);
-                    outFound.put(mt);
+                Set<String> ids = new HashSet<>();
+                for (String chunk : todo) {
+                    String body = "Ini perbualan GROUP WHATSAPP (bukan emel). Masa setiap mesej dalam kurungan [ ]. "
+                            + "Tarikh relatif (esok, Khamis ini) dikira daripada masa mesej itu dihantar, bukan hari ini. "
+                            + "Ekstrak SEMUA mesyuarat/taklimat/perjumpaan/bengkel kerja yang disebut (termasuk yang sudah lepas, pindaan & pembatalan); "
+                            + "abaikan perbualan biasa.\n\n" + chunk;
+                    JSONArray ms = ClaudeClient.extractMeetings(c, "Group WhatsApp: " + gname, "WhatsApp", "", body);
+                    String preview = chatHtml(gname, chunk);
+                    for (int i = 0; i < ms.length(); i++) {
+                        JSONObject mt = ms.getJSONObject(i);
+                        mt.put("email_ref", "wa:" + gnorm);
+                        mt.put("email_subject", "WhatsApp: " + gname);
+                        mt.put("email_from", "WhatsApp");
+                        mt.put("wa_group", gname);
+                        mt.put("id", ReminderScheduler.emailMeetingId(mt));
+                        if (!ids.add(mt.optString("id"))) continue;
+                        EmailStore.save(c, mt.optString("id"), "html", preview);
+                        outFound.put(mt);
+                    }
                 }
                 if (outFound.length() > 0) {
                     EmailScanner.addPending(c, outFound);
@@ -268,7 +280,7 @@ public final class WaStore {
 
     /**
      * Import fail .txt "Eksport sembang" WhatsApp (group ditambah ke senarai dipilih).
-     * Hanya mesej 30 hari terakhir. Pulangkan {group, imported}.
+     * Hanya mesej 60 hari terakhir. Pulangkan {group, imported}.
      */
     public static synchronized JSONObject importExport(Context c, String group, String text) {
         JSONObject r = new JSONObject();
@@ -288,7 +300,7 @@ public final class WaStore {
                     if (Integer.parseInt(m.group(1)) > 12) { dayFirst = true; break; }
                 }
             }
-            long since = System.currentTimeMillis() - 30L * 24 * 3600_000L;
+            long since = System.currentTimeMillis() - 60L * 24 * 3600_000L;
             List<String[]> items = new ArrayList<>();
             String curS = null, curT = null;
             long curTs = 0;
@@ -320,5 +332,27 @@ public final class WaStore {
             try { r.put("error", e.getMessage()); } catch (Exception ignored) { }
         }
         return r;
+    }
+
+    /** Import fail eksport (bait .txt atau .zip berisi .txt). */
+    public static JSONObject importBytes(Context c, String name, byte[] data) throws Exception {
+        String text = null, nm = name == null ? "" : name;
+        if (data.length > 1 && data[0] == 'P' && data[1] == 'K') {
+            try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(data))) {
+                java.util.zip.ZipEntry e;
+                while ((e = z.getNextEntry()) != null) {
+                    if (!e.getName().toLowerCase(Locale.ROOT).endsWith(".txt")) continue;
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = z.read(buf)) > 0) bo.write(buf, 0, n);
+                    text = new String(bo.toByteArray(), StandardCharsets.UTF_8);
+                    if (nm.isEmpty() || nm.toLowerCase(Locale.ROOT).endsWith(".zip")) nm = e.getName();
+                    break;
+                }
+            }
+        } else text = new String(data, StandardCharsets.UTF_8);
+        if (text == null) throw new Exception("Fail tidak mengandungi sembang WhatsApp (.txt)");
+        return importExport(c, nm, text);
     }
 }

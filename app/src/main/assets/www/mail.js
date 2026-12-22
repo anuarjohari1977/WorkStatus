@@ -620,9 +620,14 @@ function waSettingsHtml() {
       <button class="btn ${w.access ? 'ghost' : ''}" id="s_waacc">${w.access ? 'Tetapan akses' : 'Beri akses notifikasi'}</button></div>
     ${!w.access ? '<div class="note">Pada skrin Android: pilih <b>Status Kerja · WhatsApp</b> → Benarkan. Jika butang kelabu (Android 13+): ⚙ Maklumat app → ⋮ → <b>Benarkan tetapan terhad</b>, kemudian cuba semula.</div><div class="actions"><button class="btn ghost" id="s_wainfo">Maklumat app</button></div>' : ''}
     <div class="fld"><label>Group yang dibaca (${sel.length} dipilih)</label>
-      <div class="wagroups">${names.length ? names.map(g => `<label class="toggle"><input type="checkbox" data-wag="${esc(g)}" ${isSel(g) ? 'checked' : ''}> ${esc(g)}</label>`).join('') : '<div class="note">Belum ada group dikesan. Selepas akses diberi, nama group akan muncul di sini apabila ada mesej baharu dalam group itu.</div>'}</div></div>
+      <div class="wagroups">${names.length ? names.map(g => { const pg = Object.entries(w.per || {}).find(([k]) => k.trim().toLowerCase() === g.trim().toLowerCase()); const st = pg ? ` <small class="wacnt">${pg[1].n} mesej · terkini ${new Date(pg[1].last).toLocaleString('ms-MY', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small>` : (isSel(g) ? ' <small class="wacnt none">belum ada mesej disimpan</small>' : ''); return `<label class="toggle"><input type="checkbox" data-wag="${esc(g)}" ${isSel(g) ? 'checked' : ''}> ${esc(g)}${st}</label>`; }).join('') : '<div class="note">Belum ada group dikesan. Selepas akses diberi, nama group akan muncul di sini apabila ada mesej baharu dalam group itu.</div>'}</div></div>
     <div class="fld"><label>Tambah nama group secara manual (tepat seperti dalam WhatsApp)</label><input id="s_waadd" placeholder="cth. IFOS 2.0 PMO"></div>
-    <div class="note">⚠ Group yang di-<b>mute</b> tidak menghantar notifikasi — buka group dalam WhatsApp → nama group → Notifikasi → nyahbisu.<br>Mesej lama sebelum akses diberi: dalam WhatsApp buka group → ⋮ → Lagi → <b>Eksport sembang</b> → Tanpa media → kongsi ke <b>Status Kerja</b>.</div>
+    <div class="note wahist"><b>📥 Mesej 60 hari lepas</b> — Android tidak membenarkan app lain membaca sejarah WhatsApp; notifikasi hanya memberi mesej <b>baharu</b>. Untuk mesej lama, eksport setiap group:<br>
+      1. WhatsApp → buka group → ⋮ → <b>Lagi</b> → <b>Eksport sembang</b> → <b>Tanpa media</b><br>
+      2. Pilih <b>Status Kerja</b> dalam senarai kongsi <i>(atau simpan ke Fail/Drive, kemudian tekan butang di bawah)</i><br>
+      Mesej 60 hari terakhir diimport & Claude mengesan semua mesyuarat di dalamnya.</div>
+    <div class="actions"><label class="btn" for="s_wafile">📥 Import fail eksport sembang (.txt / .zip)</label><input type="file" id="s_wafile" accept=".txt,.zip,text/plain,application/zip" multiple hidden><span id="s_wafst"></span></div>
+    <div class="note">⚠ Group yang di-<b>mute</b> tidak menghantar notifikasi — buka group dalam WhatsApp → nama group → Notifikasi → nyahbisu. Mesej yang masih ada dalam bar notifikasi dibaca bila anda tekan <b>Analisis mesej sekarang</b>.</div>
     <div class="actions"><button class="btn" id="s_waan">Analisis mesej sekarang</button><span id="s_wast">${w.count ? ` ${w.count} mesej disimpan · ${w.found || 0} mesyuarat dikesan` : ''}${w.err ? ` <span class="status-err">${esc(w.err)}</span>` : ''}</span></div>`;
 }
 function bindWaSettings(sh) {
@@ -636,10 +641,22 @@ function bindWaSettings(sh) {
   if (g('#s_waadd')) g('#s_waadd').onchange = save;
   if (g('#s_waacc')) g('#s_waacc').onclick = () => N && N.openWaAccess();
   if (g('#s_wainfo')) g('#s_wainfo').onclick = () => N && N.openAppInfo();
+  if (g('#s_wafile')) g('#s_wafile').onchange = async e => {
+    const files = [...e.target.files]; const st = g('#s_wafst'); let tot = 0, found = 0, errs = [];
+    for (const [i, f] of files.entries()) {
+      st.textContent = ` Mengimport ${i + 1}/${files.length}: ${f.name}…`;
+      const b64 = await new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => res(''); r.readAsDataURL(f); });
+      const r = await nAsync('waImportFile', f.name, b64);
+      if (r.error) errs.push(f.name + ': ' + r.error); else { tot += r.imported || 0; found += r.found || 0; }
+    }
+    absorbPending(); e.target.value = '';
+    st.textContent = ` ${tot} mesej diimport · ${found} mesyuarat dikesan${errs.length ? ' · ralat: ' + errs.join('; ') : ''}`;
+    toast(`💬 ${tot} mesej WhatsApp diimport · ${found} mesyuarat dikesan`, 5000);
+  };
   if (g('#s_waan')) g('#s_waan').onclick = async () => {
     save(); const st = g('#s_wast'); st.textContent = ' Menganalisis…';
     const r = await nAsync('waAnalyze'); absorbPending(); render();
-    st.textContent = r.err ? ' Ralat: ' + r.err : ` ${r.found || 0} mesyuarat baharu dikesan`;
+    st.textContent = r.err ? ' Ralat: ' + r.err : ` ${r.active != null ? r.active + ' notifikasi dibaca · ' : ''}${r.found || 0} mesyuarat baharu dikesan`;
   };
 }
 /* "Eksport sembang" WhatsApp dikongsi ke app -> sahkan import */
@@ -647,7 +664,7 @@ function confirmWaImport(group) {
   const el = document.createElement('div'); el.className = 'popbg';
   el.innerHTML = `<div class="popcard sendc"><div class="bellic">💬</div><h3>Import sembang WhatsApp?</h3>
     <div class="mt">${esc(String(group).replace(/^(whatsapp chat (with|-)|sembang whatsapp dengan)\s*/i, '').replace(/\.(txt|zip)$/i, ''))}</div>
-    <p>Mesej 30 hari terakhir akan disimpan & dianalisis oleh Claude untuk mengesan mesyuarat. Group ini juga akan dipilih untuk dibaca seterusnya.</p>
+    <p>Mesej 60 hari terakhir akan disimpan & dianalisis oleh Claude untuk mengesan mesyuarat. Group ini juga akan dipilih untuk dibaca seterusnya.</p>
     <button class="go">Import & kesan mesyuarat</button><div class="sub2"><button data-a="no">Batal</button></div></div>`;
   $('#popups').appendChild(el);
   el.querySelector('[data-a=no]').onclick = () => { el.remove(); nCall('waDiscardPending'); };

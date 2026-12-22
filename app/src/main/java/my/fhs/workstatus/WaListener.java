@@ -13,6 +13,29 @@ import android.service.notification.StatusBarNotification;
  */
 public class WaListener extends NotificationListenerService {
 
+    static volatile WaListener instance;
+
+    @Override
+    public void onListenerConnected() {
+        instance = this;
+        new Thread(this::scanActive).start();
+    }
+
+    @Override
+    public void onListenerDisconnected() {
+        instance = null;
+    }
+
+    /** Baca semua notifikasi WhatsApp yang masih ada dalam bar notifikasi (mesej belum dibaca). */
+    public int scanActive() {
+        int n = 0;
+        try {
+            StatusBarNotification[] all = getActiveNotifications();
+            if (all != null) for (StatusBarNotification s : all) { onNotificationPosted(s); n++; }
+        } catch (Throwable ignored) { }
+        return n;
+    }
+
     private static boolean isWa(String pkg) {
         return "com.whatsapp".equals(pkg) || "com.whatsapp.w4b".equals(pkg);
     }

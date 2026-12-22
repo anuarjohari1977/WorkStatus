@@ -447,6 +447,17 @@ public class Bridge {
             JSONArray m = WaStore.load(act), recent = new JSONArray();
             for (int i = Math.max(0, m.length() - 30); i < m.length(); i++) recent.put(m.opt(i));
             r.put("count", m.length());
+            JSONObject per = new JSONObject();
+            for (int i = 0; i < m.length(); i++) {
+                JSONObject x = m.optJSONObject(i);
+                if (x == null) continue;
+                String g = x.optString("g");
+                JSONObject pg = per.optJSONObject(g);
+                if (pg == null) { pg = new JSONObject(); per.put(g, pg); }
+                pg.put("n", pg.optInt("n") + 1);
+                pg.put("last", Math.max(pg.optLong("last"), x.optLong("ts")));
+            }
+            r.put("per", per);
             r.put("recent", recent);
             r.put("err", Prefs.get(act, "wa_err", ""));
             r.put("last", Prefs.get(act, "wa_last", ""));
@@ -459,7 +470,12 @@ public class Bridge {
     public void waAnalyze(int id) {
         new Thread(() -> {
             JSONObject r = new JSONObject();
-            try { r.put("found", WaStore.analyzeAll(act)); r.put("err", Prefs.get(act, "wa_err", "")); } catch (Throwable t) { /* kosong */ }
+            try {
+                WaListener l = WaListener.instance;
+                if (l != null) r.put("active", l.scanActive());
+                r.put("found", WaStore.analyzeAll(act));
+                r.put("err", Prefs.get(act, "wa_err", ""));
+            } catch (Throwable t) { /* kosong */ }
             cb(id, r);
         }).start();
     }
@@ -477,6 +493,23 @@ public class Bridge {
                     r.put("found", WaStore.analyze(act, WaStore.norm(r.optString("group"))));
                 }
             } catch (Throwable t) { /* kosong */ }
+            cb(id, r);
+        }).start();
+    }
+
+    /** Import fail eksport sembang yang dipilih dalam app (base64 .txt / .zip). */
+    @JavascriptInterface
+    public void waImportFile(int id, String name, String b64) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try {
+                String d = b64.contains(",") ? b64.substring(b64.indexOf(',') + 1) : b64;
+                r = WaStore.importBytes(act, name, java.util.Base64.getMimeDecoder().decode(d));
+                r.put("found", WaStore.analyze(act, WaStore.norm(r.optString("group"))));
+                r.put("err", Prefs.get(act, "wa_err", ""));
+            } catch (Throwable t) {
+                try { r.put("error", String.valueOf(t.getMessage())); } catch (Exception ignored) { }
+            }
             cb(id, r);
         }).start();
     }
