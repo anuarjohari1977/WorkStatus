@@ -167,18 +167,21 @@ public final class ScamGuard {
         return known.contains(bdom) && !dmarcFail;
     }
 
+    static final int SCAN_V = 2;
+
     /**
-     * Semak emel yang belum disemak; padam kekal yang scam. Pulangkan {checked, deleted, items:[...]}.
+     * Semak emel yang belum disemak; padam kekal yang scam. Pulangkan {checked, candidates, deleted, kept, items, error}.
+     * Emel yang gagal dinilai (Claude/IMAP ralat) TIDAK ditanda — akan dicuba semula pada semakan berikutnya.
      */
     public static synchronized JSONObject run(Context c) {
         JSONObject res = new JSONObject();
-        int checked = 0, deleted = 0;
+        int checked = 0, candidates = 0, deleted = 0, aiFail = 0;
         JSONArray items = new JSONArray();
+        String err = "";
         try {
             if (Prefs.get(c, "scam_auto", "1").equals("0")) { res.put("off", true); return res; }
             Set<String> known = knownDomains(c);
             JSONArray rows = MailStore.list(c);
-            // domain yang anda pernah balas
             Map<String, Integer> replied = new LinkedHashMap<>();
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject e = rows.optJSONObject(i);
@@ -188,44 +191,56 @@ public final class ScamGuard {
             int aiCalls = 0;
             List<JSONObject> kill = new ArrayList<>();
             List<String> done = new ArrayList<>();
+            JSONArray kept = new JSONArray();
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject e = rows.optJSONObject(i);
-                if (e == null || e.optInt("scanV") >= 1) continue;
+                if (e == null || e.optInt("scanV") >= SCAN_V) continue;
                 String id = e.optString("id");
-                done.add(id);
                 checked++;
-                if (isProtected(e, known)) continue;
+                if (isProtected(e, known)) { done.add(id); continue; }
                 String html = MailDb.body(c, id);
                 Verdict v = score(e, html, known, replied);
-                if (v.score < 6) continue;
+                if (v.score < 4) { done.add(id); continue; }
+                candidates++;
                 boolean del;
-                String reason = String.join("; ", v.why);
-                if (ai && aiCalls < 40) {
+                String reason = String.join("; ", v.why), verdict = "", conf = "";
+                if (ai && aiCalls < 60) {
                     aiCalls++;
-                    JSONObject j = askClaude(c, e, html, v);
-                    String verdict = j.optString("verdict");
-                    double conf = j.optDouble("confidence", 0);
-                    del = (verdict.equals("scam") || verdict.equals("suspicious")) && conf >= 0.8;
-                    if (!j.optString("reason").isEmpty()) reason = j.optString("reason") + " — " + reason;
+                    JSONObject j;
+                    try { j = askClaude(c, e, html, v); }
+                    catch (Exception ex) { aiFail++; err = "Claude: " + ex.getMessage(); j = null; }
+                    if (j == null || j.optString("verdict").isEmpty()) {
+                        // Claude gagal: padam hanya jika tanda amaran sangat kuat, jika tidak cuba lagi kemudian
+                        if (v.score >= 9) del = true;
+                        else continue;
+                    } else {
+                        verdict = j.optString("verdict");
+                        double cf = j.optDouble("confidence", 0);
+                        conf = String.valueOf(Math.round(cf * 100)) + "%";
+                        del = (verdict.equals("scam") || verdict.equals("suspicious")) && cf >= 0.7;
+                        if (!j.optString("reason").isEmpty()) reason = j.optString("reason") + " — " + reason;
+                    }
+                } else if (ai) {
+                    continue; // had panggilan Claude untuk semakan ini: sambung pada semakan berikutnya
                 } else {
-                    del = v.score >= 10;
+                    del = v.score >= 9;
                 }
-                if (del) {
-                    JSONObject k = new JSONObject();
-                    k.put("id", id);
-                    k.put("from", e.optString("from"));
-                    k.put("subject", e.optString("subject"));
-                    k.put("date", e.optString("date"));
-                    k.put("score", v.score);
-                    k.put("reason", reason);
-                    kill.add(k);
-                }
+                JSONObject k = new JSONObject();
+                k.put("id", id);
+                k.put("from", e.optString("from"));
+                k.put("subject", e.optString("subject"));
+                k.put("date", e.optString("date"));
+                k.put("score", v.score);
+                k.put("verdict", verdict.isEmpty() ? "heuristik" : verdict + " " + conf);
+                k.put("reason", reason);
+                if (del) kill.add(k);
+                else { kept.put(k); done.add(id); }
             }
             if (!kill.isEmpty()) {
                 List<String> ids = new ArrayList<>();
                 for (JSONObject k : kill) ids.add(k.optString("id"));
                 Set<String> gone = EmailScanner.deletePermanently(c, ids);
-                // rekod
+                if (gone.size() < ids.size()) err = "Gagal padam " + (ids.size() - gone.size()) + " emel di pelayan: " + Prefs.get(c, "scam_imap_err", "");
                 JSONArray log = Prefs.arr(c, "scam_log");
                 JSONArray nlog = new JSONArray();
                 for (JSONObject k : kill) {
@@ -239,18 +254,58 @@ public final class ScamGuard {
                 Prefs.put(c, "scam_log", nlog.toString());
                 MailStore.removeIds(c, gone);
             }
-            MailStore.markField(c, done, "scanV", 1);
-            res.put("checked", checked);
-            res.put("deleted", deleted);
-            res.put("items", items);
+            // calon yang dikekalkan (Claude kata selamat) — dipapar dalam Tetapan, boleh dipadam manual
+            JSONArray oldKept = Prefs.arr(c, "scam_kept");
+            for (int i = 0; i < oldKept.length() && kept.length() < 100; i++) kept.put(oldKept.opt(i));
+            Prefs.put(c, "scam_kept", kept.toString());
+            MailStore.markField(c, done, "scanV", SCAN_V);
         } catch (Throwable t) {
-            try { res.put("error", String.valueOf(t.getMessage())); } catch (Exception ignored) { }
+            err = String.valueOf(t.getMessage());
         }
+        try {
+            res.put("checked", checked);
+            res.put("candidates", candidates);
+            res.put("deleted", deleted);
+            res.put("aiFail", aiFail);
+            res.put("items", items);
+            res.put("error", err);
+            JSONObject last = new JSONObject(res.toString());
+            last.remove("items");
+            last.put("ts", System.currentTimeMillis());
+            Prefs.put(c, "scam_last", last.toString());
+        } catch (Exception ignored) { }
         return res;
     }
 
-    private static JSONObject askClaude(Context c, JSONObject e, String html, Verdict v) {
+    /** Padam kekal satu emel yang anda tanda sebagai scam (butang manual). */
+    public static synchronized boolean deleteOne(Context c, String id, String reason) {
+        JSONObject e = MailStore.get(c, id);
+        List<String> ids = new ArrayList<>();
+        ids.add(id);
+        Set<String> gone = EmailScanner.deletePermanently(c, ids);
+        if (!gone.contains(id)) return false;
         try {
+            JSONObject k = new JSONObject();
+            k.put("id", id);
+            k.put("from", e.optString("from"));
+            k.put("subject", e.optString("subject"));
+            k.put("date", e.optString("date"));
+            k.put("verdict", "manual");
+            k.put("reason", reason);
+            k.put("ts", System.currentTimeMillis());
+            JSONArray log = Prefs.arr(c, "scam_log"), nlog = new JSONArray().put(k);
+            for (int i = 0; i < log.length() && nlog.length() < 300; i++) nlog.put(log.opt(i));
+            Prefs.put(c, "scam_log", nlog.toString());
+            JSONArray kept = Prefs.arr(c, "scam_kept"), nk = new JSONArray();
+            for (int i = 0; i < kept.length(); i++) { JSONObject x = kept.optJSONObject(i); if (x != null && !id.equals(x.optString("id"))) nk.put(x); }
+            Prefs.put(c, "scam_kept", nk.toString());
+        } catch (Exception ignored) { }
+        MailStore.removeIds(c, gone);
+        return true;
+    }
+
+    private static JSONObject askClaude(Context c, JSONObject e, String html, Verdict v) throws Exception {
+        {
             StringBuilder links = new StringBuilder();
             Matcher a = A_TAG.matcher(html == null ? "" : html);
             int n = 0;
@@ -260,6 +315,7 @@ public final class ScamGuard {
                         .append(a.group(1).length() > 160 ? a.group(1).substring(0, 160) : a.group(1)).append('\n');
             }
             String body = BoxStore.text(html);
+            if (body.isEmpty()) body = e.optString("snippet");
             if (body.length() > 3000) body = body.substring(0, 3000);
             String user = "Nilai emel ini untuk peti masuk syarikat Faradisse High Sdn Bhd (fhsb.com.my).\n"
                     + "Daripada: " + e.optString("from") + "\nReply-To: " + e.optString("replyTo") + "\nKepada: " + e.optString("to")
@@ -268,13 +324,13 @@ public final class ScamGuard {
                     + "\nTanda amaran automatik: " + String.join("; ", v.why)
                     + "\nPautan:\n" + links + "\nKandungan:\n" + body
                     + "\n\nBalas JSON sahaja: {\"verdict\":\"scam|suspicious|safe\",\"confidence\":0.0-1.0,\"reason\":\"sebab ringkas dalam Bahasa Melayu\"}."
-                    + " scam = phishing/penipuan/pancingan data/malware; suspicious = sangat berkemungkinan penipuan;"
-                    + " safe = emel sah (termasuk newsletter, notifikasi sebenar, invois vendor sebenar). Jika ragu, pilih safe.";
+                    + " scam = phishing/penipuan/pancingan data/malware/penyamaran syarikat;"
+                    + " suspicious = berkemungkinan besar penipuan: pengirim tidak dikenali meminta bayaran, pengesahan maklumat penerima wang,"
+                    + " log masuk, kata laluan, atau klik pautan/butang 'dokumen'/'PDF' tanpa konteks urusan sebenar dengan FHSB;"
+                    + " safe = emel sah (newsletter biasa, notifikasi sistem sebenar, urusan kerja/vendor yang jelas).";
             String out = ClaudeClient.complete(c, "Anda penganalisis keselamatan emel. Tepat dan berhati-hati: emel sah tidak boleh dipadam.", user, 300);
             int x = out.indexOf('{'), y = out.lastIndexOf('}');
             return x >= 0 && y > x ? new JSONObject(out.substring(x, y + 1)) : new JSONObject();
-        } catch (Exception ex) {
-            return new JSONObject();
         }
     }
 }

@@ -406,6 +406,17 @@ public class Bridge {
         }).start();
     }
 
+    /** Butang manual: padam kekal satu emel sebagai scam. */
+    @JavascriptInterface
+    public void scamDelete(int id, String mailId) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try { r.put("ok", ScamGuard.deleteOne(act, mailId, "Ditanda scam oleh anda")); r.put("error", Prefs.get(act, "scam_imap_err", "")); }
+            catch (Throwable t) { /* ok=false */ }
+            cb(id, r);
+        }).start();
+    }
+
     @JavascriptInterface
     public boolean mailReady() {
         return MailDb.loaded();

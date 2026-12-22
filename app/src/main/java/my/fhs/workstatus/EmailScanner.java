@@ -312,7 +312,8 @@ public final class EmailScanner {
                         Matcher mv = Pattern.compile("UIDVALIDITY (\\d+)").matcher(l);
                         if (mv.find()) uv = mv.group(1);
                     }
-                } catch (Exception e) { continue; }
+                } catch (Exception e) { Prefs.put(c, "scam_imap_err", "SELECT " + f.getKey() + ": " + e.getMessage()); continue; }
+                if (uv.isEmpty()) { Prefs.put(c, "scam_imap_err", "Tiada UIDVALIDITY untuk " + f.getKey()); continue; }
                 StringBuilder set = new StringBuilder();
                 List<String> these = new ArrayList<>();
                 for (String[] x : f.getValue()) {
@@ -323,13 +324,20 @@ public final class EmailScanner {
                 if (set.length() == 0) continue;
                 try {
                     imap.cmd("UID STORE " + set + " +FLAGS.SILENT (\\Deleted)");
-                    if (uidplus) imap.cmd("UID EXPUNGE " + set);
-                    else imap.cmd("EXPUNGE");
+                    try {
+                        if (uidplus) imap.cmd("UID EXPUNGE " + set);
+                        else imap.cmd("EXPUNGE");
+                    } catch (Exception ex) {
+                        imap.cmd("EXPUNGE"); // pelayan tanpa UID EXPUNGE
+                    }
                     gone.addAll(these);
-                } catch (Exception ignored) { }
+                } catch (Exception ex) {
+                    Prefs.put(c, "scam_imap_err", String.valueOf(ex.getMessage()));
+                }
             }
             try { imap.cmd("LOGOUT"); } catch (Exception ignored) { }
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            Prefs.put(c, "scam_imap_err", String.valueOf(ex.getMessage()));
         } finally {
             if (imap != null) try { imap.close(); } catch (Exception ignored) { }
         }

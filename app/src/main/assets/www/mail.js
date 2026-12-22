@@ -111,6 +111,7 @@ function openMail(id, mode) {
         <div class="mmeta"><b>${esc(senderName(m))}</b> &lt;${esc(m.fromEmail || '')}&gt;<br>Kepada: ${esc(m.to || '')}${m.cc ? '<br>Sk: ' + esc(m.cc) : ''}<br>${esc(m.date || '')}${m.folder && m.folder !== 'INBOX' ? ` · 📁 ${esc(m.folder.replace(/^INBOX[./]/, ''))}` : ''}</div>
         ${(m.att || []).length ? `<div class="matts">${m.att.map((a, i) => { const [n, t, sz] = String(a).split('|'); const kb = Math.max(1, Math.round((+sz || 0) / 1024)); const saved = attSaved(m)[i]; return `<button type="button" class="attchip" data-att="${i}" title="Buka lampiran">📎 ${esc(n)} <small>${kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'}</small>${saved ? '<b class="attok">✓ Box</b>' : ''}</button>`; }).join('')}</div>` : ''}
         <div class="mtools"><select id="mo_grp">${groups.map(g => `<option ${g === m.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
+          <button type="button" class="btn danger" id="mo_scam" title="Padam kekal emel ini dari pelayan">🛡 Scam — padam kekal</button>
 </div></div>
       <div class="epbody mframe" id="mo_body"></div>
     </div>
@@ -133,6 +134,7 @@ function openMail(id, mode) {
         else if (document.body.contains(body)) body.querySelector('.mload').textContent = '⚠ Tidak dapat memuat emel dari Box' + (r.err ? ' (' + r.err + ')' : '') + ' — semak sambungan internet.';
       });
     } else body.innerHTML = `<pre class="mplain">${esc(m.text || m.snippet || '')}</pre>`;
+    sh.querySelector('#mo_scam').onclick = () => confirmScamDelete(m, () => { const bg = sh.closest('.sheetbg'); if (bg) bg.remove(); });
     sh.querySelector('#mo_grp').onchange = e => { mailSet(m.id, 'group', e.target.value); mailSet(m.id, 'manualGroup', true); toast('Dipindah ke ' + e.target.value); render(); syncMailBox(); };
     const comp = sh.querySelector('#mo_comp');
     mountComposer(comp, m, mode || 'reply');
@@ -470,6 +472,21 @@ function consumePendingVoice() {
 }
 
 /* ---------- emel scam: kesan & padam kekal ---------- */
+function confirmScamDelete(m, done) {
+  const el = document.createElement('div'); el.className = 'popbg';
+  el.innerHTML = `<div class="popcard sendc"><div class="bellic">🛡</div><h3>Padam kekal sebagai scam?</h3>
+    <div class="mt">${esc(m.subject || '(tiada subjek)')}</div><p>${esc(m.from || '')}<br>Emel akan dipadam dari pelayan emel dan tidak boleh dipulihkan.</p>
+    <button class="go">🗑 Padam kekal</button><div class="sub2"><button data-a="no">Batal</button></div></div>`;
+  $('#popups').appendChild(el);
+  el.querySelector('[data-a=no]').onclick = () => el.remove();
+  el.querySelector('.go').onclick = async () => {
+    el.querySelector('.go').disabled = true; el.querySelector('.go').textContent = 'Memadam…';
+    const r = await nAsync('scamDelete', m.id);
+    el.remove();
+    if (r.ok) { toast('🛡 Emel scam dipadam kekal', 4000); MAILS_T = 0; if (done) done(); loadMails(true); render(); syncMailBox(); }
+    else toast('Gagal padam: ' + (r.error || 'pelayan emel tidak dapat dicapai'), 5000);
+  };
+}
 let scamRunning = false;
 async function runScamScan(manual) {
   if (!N || !N.scamScan || scamRunning) return null;
@@ -479,7 +496,7 @@ async function runScamScan(manual) {
     if (r.deleted > 0) {
       toast(`🛡 ${r.deleted} emel scam / mencurigakan dipadam kekal`, 5000);
       loadMails(true); if (TAB === 'emel' && !MAIL_OPEN && !COMPOSER) render(); syncMailBox();
-    } else if (manual) toast(`🛡 ${r.checked || 0} emel disemak — tiada scam ditemui`, 4000);
+    } else if (manual) toast(`🛡 ${r.checked || 0} emel disemak · ${r.candidates || 0} calon · tiada dipadam${r.error ? ' — ' + r.error : ''}`, 6000);
     return r;
   } finally { scamRunning = false; }
 }
@@ -534,6 +551,8 @@ function mailSettingsHtml() {
       <br><b>Tidak sekali-kali dipadam:</b> emel dari domain anda sendiri, domain yang pernah anda emel/balas, domain kumpulan (Bank, HP, Canon, KPM, JPS), emel yang anda balas atau pindah kumpulan.</div>
     <div class="fld"><label>Domain selamat tambahan (tidak akan dipadam)</label><input id="s_scamwl" value="${v('scam_whitelist')}" placeholder="cth. crowley.com, vendor.com.my"></div>
     <div class="actions"><button class="btn" id="s_scamrun">Semak semua emel sekarang</button><span id="s_scamst"></span></div>
+    ${(() => { let l = {}; try { l = JSON.parse(P.get('scam_last') || '{}'); } catch (e) { } return l.ts ? `<div class="note">Semakan terakhir ${new Date(l.ts).toLocaleString('ms-MY')}: ${l.checked || 0} disemak · ${l.candidates || 0} calon · <b>${l.deleted || 0} dipadam</b>${l.error ? `<br><span class="status-err">${esc(l.error)}</span>` : ''}</div>` : ''; })()}
+    ${(() => { let k = []; try { k = JSON.parse(P.get('scam_kept') || '[]'); } catch (e) { } return k.length ? `<div class="subhead">CALON DIKEKALKAN (Claude: mungkin sah) — padam manual jika scam</div><div class="scamlog">${k.slice(0, 40).map(x => `<div class="scamrow kept"><b>${esc(x.subject || '(tiada subjek)')}</b><span>${esc(x.from || '')} · ${esc(x.verdict || '')} · skor ${x.score || 0}</span><i>${esc(x.reason || '')}</i><button type="button" class="btn danger sm" data-scamdel="${esc(x.id)}">🗑 Padam kekal</button></div>`).join('')}</div>` : ''; })()}
     ${(() => { let log = []; try { log = JSON.parse(P.get('scam_log') || '[]'); } catch (e) { } return log.length ? `<div class="subhead">DIPADAM (${log.length})</div><div class="scamlog">${log.slice(0, 50).map(k => `<div class="scamrow"><b>${esc(k.subject || '(tiada subjek)')}</b><span>${esc(k.from || '')} · ${k.ts ? new Date(k.ts).toLocaleDateString('ms-MY') : ''}</span><i>${esc(k.reason || '')}</i></div>`).join('')}</div>` : '<div class="note">Belum ada emel scam dipadam.</div>'; })()}
 
     <h3>DATA EMEL · BOX</h3>
@@ -571,6 +590,7 @@ function bindMailSettings(sh) {
       return { name: l.slice(0, i).trim(), rules: (j >= 0 ? rest.slice(0, j) : rest).trim(), hint: j >= 0 ? rest.slice(j + 1).trim() : '' };
     })));
   };
+  sh.querySelectorAll('[data-scamdel]').forEach(b => b.onclick = () => { const m = MAILS.find(x => x.id === b.dataset.scamdel) || { id: b.dataset.scamdel, subject: b.parentNode.querySelector('b').textContent, from: '' }; confirmScamDelete(m, () => b.parentNode.remove()); });
   g('#s_scamrun').onclick = async () => { save(); const st = g('#s_scamst'); st.textContent = ' Menyemak…'; const r = await runScamScan(true); st.textContent = r && !r.error ? ` ${r.checked || 0} disemak · ${r.deleted || 0} dipadam` : ' Gagal'; };
   g('#s_mregroup').onclick = async () => { save(); toast('Claude sedang mengelaskan semula…'); const r = await nAsync('mailClassify', true); toast(r.ok ? `${r.count} emel dikelaskan semula` : 'Gagal'); syncMailBox(); };
   g('#s_mboxsync').onclick = async () => { save(); const st = g('#s_mboxst'); st.className = ''; st.textContent = 'Menyegerak…'; await doSyncMailBox(); const e = P.get('mailbox_err'); st.className = e ? 'status-err' : 'status-ok'; st.textContent = e || `OK — ${MAILS.length} emel disimpan dalam ${MAIL_FILE} (${((+P.get('maildb_bytes') || 0) / 1048576).toFixed(2)} MB)`; };

@@ -496,3 +496,6 @@ button.attchip{cursor:pointer;font-family:inherit;text-align:left}
 .scamlog{display:flex;flex-direction:column;gap:6px;margin-top:6px;max-height:320px;overflow:auto}
 .scamrow{border:1px solid rgba(255,77,109,.35);background:rgba(255,77,109,.06);border-radius:8px;padding:8px 10px;font-size:12.5px;display:flex;flex-direction:column;gap:2px}
 .scamrow span{color:var(--dim);font-family:var(--mono);font-size:11.5px}.scamrow i{color:#FFB3C1;font-style:normal}
+.scamrow.kept{border-color:rgba(255,176,32,.4);background:rgba(255,176,32,.06)}
+.scamrow .btn.sm{align-self:flex-start;padding:5px 10px;font-size:12px;margin-top:4px}
+#mo_scam{font-size:13px}
