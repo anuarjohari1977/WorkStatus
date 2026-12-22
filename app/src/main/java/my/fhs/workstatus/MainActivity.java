@@ -34,6 +34,10 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(Color.parseColor("#070B16"));
         getWindow().setNavigationBarColor(Color.parseColor("#0A1022"));
         Notifs.ensureChannels(this);
+        installSafetyNet(this);
+        // muat pangkalan data emel di latar belakang supaya app terus terbuka
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> { try { MailDb.rows(app); } catch (Throwable ignored) { } }, "maildb-load").start();
 
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#070B16"));
@@ -182,6 +186,20 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         web.evaluateJavascript("(window.__onBack && window.__onBack()) ? '1' : '0'", v -> {
             if (v == null || !v.contains("1")) MainActivity.super.onBackPressed();
+        });
+    }
+
+    /** Ralat dalam thread latar (segerak, imbasan, lampiran) tidak lagi menutup app. */
+    static void installSafetyNet(android.content.Context c) {
+        final Thread.UncaughtExceptionHandler def = Thread.getDefaultUncaughtExceptionHandler();
+        if (def != null && def.getClass().getName().contains("MainActivity")) return;
+        final android.content.Context app = c.getApplicationContext();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try { Prefs.putNow(app, "last_crash", t.getName() + ": " + e); } catch (Throwable ignored) { }
+            if (android.os.Looper.getMainLooper() != null && t == android.os.Looper.getMainLooper().getThread()) {
+                if (def != null) def.uncaughtException(t, e);
+            }
+            // thread latar: abaikan supaya app terus berjalan
         });
     }
 }

@@ -318,12 +318,13 @@ public class Bridge {
     // ---------- Emel (tab Emel) ----------
     @JavascriptInterface
     public String mailList() {
-        return MailStore.list(act).toString();
+        if (!MailDb.loaded()) return "[]"; // masih dimuat di latar belakang
+        try { return MailStore.list(act).toString(); } catch (Throwable t) { return "[]"; }
     }
 
     @JavascriptInterface
     public String mailGet(String id) {
-        return MailStore.get(act, id).toString();
+        try { return MailStore.get(act, id).toString(); } catch (Throwable t) { return "{}"; }
     }
 
     /** Kandungan emel: salinan dalam tablet (jika masih tertangguh) atau terus dari Box. */
@@ -394,6 +395,11 @@ public class Bridge {
     @JavascriptInterface
     public void attDiscard() {
         AttachView.discard();
+    }
+
+    @JavascriptInterface
+    public boolean mailReady() {
+        return MailDb.loaded();
     }
 
     @JavascriptInterface

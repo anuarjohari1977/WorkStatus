@@ -18,6 +18,8 @@ function loadMails(force) {
     else MAILS = JSON.parse(localStorage.getItem('sk_mock_mails') || '[]');
   } catch (e) { MAILS = []; }
   MAILS.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  // pangkalan data emel masih dimuat di latar belakang: cuba lagi sebentar lagi
+  if (N && N.mailReady && !N.mailReady()) { MAILS_T = 0; clearTimeout(loadMails.t); loadMails.t = setTimeout(() => { if (N.mailReady()) { loadMails(true); if (TAB === 'emel' && !MAIL_OPEN && !COMPOSER) render(); } else loadMails(true); }, 1500); }
 }
 function mailGroups() {
   try {

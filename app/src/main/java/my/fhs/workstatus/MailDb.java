@@ -49,7 +49,8 @@ public final class MailDb {
     private static final Set<String> LONGS = new HashSet<>(java.util.Arrays.asList("ts"));
 
     private static JSONArray rows = null;              // indeks (tanpa html)
-    private static final Map<String, String> bodies = new HashMap<>();
+    /** Kandungan setiap emel disimpan TERMAMPAT dalam memori (Deflater) — elak kehabisan memori. */
+    private static final Map<String, byte[]> bodies = new HashMap<>();
     private static JSONArray sent = new JSONArray();
     private static volatile boolean saveQueued = false;
 
@@ -62,12 +63,20 @@ public final class MailDb {
         rows = new JSONArray();
         bodies.clear();
         File f = local(c);
-        if (f.exists()) {
-            try (FileInputStream in = new FileInputStream(f)) { decode(read(in), rows, bodies, null); } catch (Exception ignored) { }
-            loadSentFromPrefs(c);
-        } else {
-            migrateLegacy(c);
+        try {
+            if (f.exists()) {
+                try (InputStream in = new FileInputStream(f)) { decodeStream(in, rows, bodies, null); }
+                loadSentFromPrefs(c);
+            } else {
+                migrateLegacy(c);
+            }
+        } catch (Throwable t) {
+            // jangan biar app gagal dibuka: mula dengan senarai kosong, imbasan/segerak akan isi semula
+            rows = new JSONArray();
+            bodies.clear();
+            Prefs.put(c, "maildb_err", String.valueOf(t));
         }
+        loadedFlag = true;
     }
 
     /** Salinan indeks (pemanggil boleh ubah & tulis semula dengan setRows). */
@@ -87,16 +96,50 @@ public final class MailDb {
 
     public static synchronized String body(Context c, String id) {
         ensure(c);
-        String b = bodies.get(id);
-        return b == null ? "" : b;
+        return inflate(bodies.get(id));
     }
 
     public static synchronized void putBody(Context c, String id, String html) {
         ensure(c);
-        bodies.put(id, slim(html));
+        String h = slim(html);
+        if (h.isEmpty()) bodies.remove(id); else bodies.put(id, deflate(h));
+    }
+
+    static byte[] deflate(String s) {
+        java.util.zip.Deflater d = new java.util.zip.Deflater(6);
+        try {
+            d.setInput(s.getBytes(StandardCharsets.UTF_8));
+            d.finish();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream(Math.max(64, s.length() / 4));
+            byte[] buf = new byte[16384];
+            while (!d.finished()) { int n = d.deflate(buf); bo.write(buf, 0, n); }
+            return bo.toByteArray();
+        } finally { d.end(); }
+    }
+
+    static String inflate(byte[] b) {
+        if (b == null || b.length == 0) return "";
+        java.util.zip.Inflater f = new java.util.zip.Inflater();
+        try {
+            f.setInput(b);
+            ByteArrayOutputStream bo = new ByteArrayOutputStream(b.length * 4);
+            byte[] buf = new byte[16384];
+            while (!f.finished()) {
+                int n = f.inflate(buf);
+                if (n == 0 && (f.needsInput() || f.needsDictionary())) break;
+                bo.write(buf, 0, n);
+            }
+            return new String(bo.toByteArray(), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return "";
+        } finally { f.end(); }
     }
 
     public static synchronized int size(Context c) { ensure(c); return rows.length(); }
+
+    /** true bila pangkalan data emel sudah dimuat (tanpa menunggu). */
+    public static boolean loaded() { return rows != null && loadedFlag; }
+    private static volatile boolean loadedFlag = false;
 
     // ------------------------------------------------------------------ simpan tempatan
 
@@ -113,40 +156,38 @@ public final class MailDb {
     }
 
     public static void saveNow(Context c) {
-        byte[] gz;
+        File f = local(c), tmp = new File(f.getPath() + ".tmp");
         synchronized (MailDb.class) {
             if (rows == null) return;
-            gz = encodeGz(c);
+            try (FileOutputStream o = new FileOutputStream(tmp)) {
+                encodeTo(c, o);
+            } catch (Throwable t) {
+                tmp.delete();
+                return;
+            }
         }
-        File f = local(c), tmp = new File(f.getPath() + ".tmp");
-        try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(gz); } catch (Exception e) { return; }
         if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f); }
     }
 
-    private static synchronized byte[] encodeGz(Context c) {
-        try {
-            ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            try (Writer w = new OutputStreamWriter(new GZIPOutputStream(bo, 65536), StandardCharsets.UTF_8)) {
-                w.write('\uFEFF');
-                line(w, COLS);
-                for (int i = 0; i < rows.length(); i++) {
-                    JSONObject e = rows.optJSONObject(i);
-                    if (e != null) line(w, toCells(e, "mail", bodies.get(e.optString("id"))));
-                }
-                JSONArray s = sentFromPrefs(c);
-                for (int i = 0; i < s.length(); i++) {
-                    JSONObject x = s.optJSONObject(i);
-                    if (x == null) continue;
-                    JSONObject e = new JSONObject();
-                    Iterator<String> it = x.keys();
-                    while (it.hasNext()) { String k = it.next(); if (!k.equals("body")) e.put(k, x.opt(k)); }
-                    line(w, toCells(e, "sent", x.optString("body")));
-                }
-            }
-            return bo.toByteArray();
-        } catch (Exception e) {
-            return new byte[0];
+    /** Tulis CSV termampat terus ke aliran (satu emel pada satu masa — jimat memori). */
+    private static synchronized void encodeTo(Context c, java.io.OutputStream out) throws Exception {
+        Writer w = new java.io.BufferedWriter(new OutputStreamWriter(new GZIPOutputStream(out, 65536), StandardCharsets.UTF_8), 65536);
+        w.write('\uFEFF');
+        line(w, COLS);
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject e = rows.optJSONObject(i);
+            if (e != null) line(w, toCells(e, "mail", inflate(bodies.get(e.optString("id")))));
         }
+        JSONArray s = sentFromPrefs(c);
+        for (int i = 0; i < s.length(); i++) {
+            JSONObject x = s.optJSONObject(i);
+            if (x == null) continue;
+            JSONObject e = new JSONObject();
+            Iterator<String> it = x.keys();
+            while (it.hasNext()) { String k = it.next(); if (!k.equals("body")) e.put(k, x.opt(k)); }
+            line(w, toCells(e, "sent", x.optString("body")));
+        }
+        w.close();
     }
 
     private static String[] toCells(JSONObject e, String kind, String html) {
@@ -187,20 +228,6 @@ public final class MailDb {
 
     // ------------------------------------------------------------------ baca CSV
 
-    static String read(InputStream raw) throws Exception {
-        byte[] all = readAll(raw);
-        InputStream in = all.length > 1 && (all[0] & 0xff) == 0x1f && (all[1] & 0xff) == 0x8b
-                ? new GZIPInputStream(new ByteArrayInputStream(all), 65536) : new ByteArrayInputStream(all);
-        StringBuilder sb = new StringBuilder(all.length * 4);
-        try (Reader r = new InputStreamReader(in, StandardCharsets.UTF_8)) {
-            char[] buf = new char[65536];
-            int n;
-            while ((n = r.read(buf)) > 0) sb.append(buf, 0, n);
-        }
-        if (sb.length() > 0 && sb.charAt(0) == '\uFEFF') sb.deleteCharAt(0);
-        return sb.toString();
-    }
-
     private static byte[] readAll(InputStream in) throws Exception {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         byte[] buf = new byte[65536];
@@ -209,15 +236,56 @@ public final class MailDb {
         return b.toByteArray();
     }
 
-    /** CSV -> baris emel (rows), kandungan (bodies), emel dihantar (sentOut). */
-    static void decode(String csv, JSONArray outRows, Map<String, String> outBodies, JSONArray sentOut) throws Exception {
-        List<String[]> recs = parse(csv);
-        if (recs.isEmpty()) return;
-        String[] head = recs.get(0);
+    /** Pembaca CSV berstrim (RFC 4180): satu rekod pada satu masa. */
+    static final class CsvReader {
+        private final Reader r;
+        private int peek = -2;
+        CsvReader(Reader r) { this.r = r; }
+        private int read() throws java.io.IOException {
+            if (peek != -2) { int p = peek; peek = -2; return p; }
+            return r.read();
+        }
+        String[] next() throws java.io.IOException {
+            List<String> row = new ArrayList<>();
+            StringBuilder f = new StringBuilder();
+            boolean q = false, any = false;
+            while (true) {
+                int ch = read();
+                if (ch == -1) {
+                    if (!any && row.isEmpty() && f.length() == 0) return null;
+                    row.add(f.toString());
+                    return row.toArray(new String[0]);
+                }
+                any = true;
+                if (q) {
+                    if (ch == '"') {
+                        int nx = read();
+                        if (nx == '"') f.append('"'); else { q = false; peek = nx; }
+                    } else f.append((char) ch);
+                } else if (ch == '"') q = true;
+                else if (ch == ',') { row.add(f.toString()); f.setLength(0); }
+                else if (ch == '\r') { /* abaikan */ }
+                else if (ch == '\n') { row.add(f.toString()); return row.toArray(new String[0]); }
+                else f.append((char) ch);
+            }
+        }
+    }
+
+    /** Baca CSV (gzip atau biasa) berstrim -> baris emel, kandungan (dimampat), emel dihantar. */
+    static void decodeStream(InputStream raw, JSONArray outRows, Map<String, byte[]> outBodies, JSONArray sentOut) throws Exception {
+        java.io.BufferedInputStream bin = new java.io.BufferedInputStream(raw, 65536);
+        bin.mark(4);
+        int b0 = bin.read(), b1 = bin.read();
+        bin.reset();
+        InputStream in = b0 == 0x1f && b1 == 0x8b ? new GZIPInputStream(bin, 65536) : bin;
+        CsvReader cr = new CsvReader(new java.io.BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8), 65536));
+        String[] head = cr.next();
+        if (head == null) return;
+        if (head.length > 0 && head[0].startsWith("\uFEFF")) head[0] = head[0].substring(1);
         Map<String, Integer> ix = new HashMap<>();
         for (int i = 0; i < head.length; i++) ix.put(head[i].trim(), i);
-        for (int r = 1; r < recs.size(); r++) {
-            String[] cells = recs.get(r);
+        String[] cells;
+        while ((cells = cr.next()) != null) {
             String id = cell(cells, ix, "id");
             if (id.isEmpty()) continue;
             String kind = cell(cells, ix, "kind");
@@ -246,35 +314,13 @@ public final class MailDb {
                 continue;
             }
             outRows.put(e);
-            if (!html.isEmpty()) outBodies.put(id, html);
+            if (!html.isEmpty()) outBodies.put(id, deflate(html));
         }
     }
 
     private static String cell(String[] c, Map<String, Integer> ix, String k) {
         Integer i = ix.get(k);
         return i == null || i >= c.length || c[i] == null ? "" : c[i];
-    }
-
-    static List<String[]> parse(String s) {
-        List<String[]> out = new ArrayList<>();
-        List<String> row = new ArrayList<>();
-        StringBuilder f = new StringBuilder();
-        boolean q = false;
-        int n = s.length();
-        for (int i = 0; i < n; i++) {
-            char ch = s.charAt(i);
-            if (q) {
-                if (ch == '"') {
-                    if (i + 1 < n && s.charAt(i + 1) == '"') { f.append('"'); i++; } else q = false;
-                } else f.append(ch);
-            } else if (ch == '"') q = true;
-            else if (ch == ',') { row.add(f.toString()); f.setLength(0); }
-            else if (ch == '\r') { /* abaikan */ }
-            else if (ch == '\n') { row.add(f.toString()); f.setLength(0); out.add(row.toArray(new String[0])); row.clear(); }
-            else f.append(ch);
-        }
-        if (f.length() > 0 || !row.isEmpty()) { row.add(f.toString()); out.add(row.toArray(new String[0])); }
-        return out;
     }
 
     // ------------------------------------------------------------------ emel dihantar (prefs mail_sent)
@@ -298,18 +344,18 @@ public final class MailDb {
 
     private static final Pattern DATA_IMG = Pattern.compile("(?i)src=([\"'])data:image/[^\"']*\\1");
 
-    /** Kecilkan HTML emel: buang imej sebaris besar (> 20 KB) & had 150 KB setiap emel. */
+    /** Kecilkan HTML emel: buang imej sebaris besar (> 15 KB) & had 100 KB setiap emel. */
     static String slim(String html) {
         if (html == null) return "";
         Matcher m = DATA_IMG.matcher(html);
         StringBuffer sb = new StringBuffer();
         while (m.find()) {
-            String rep = m.group().length() > 20000 ? "src=\"\" alt=\"[imej]\"" : m.group();
+            String rep = m.group().length() > 15000 ? "src=\"\" alt=\"[imej]\"" : m.group();
             m.appendReplacement(sb, Matcher.quoteReplacement(rep));
         }
         m.appendTail(sb);
         String h = sb.toString().replaceAll("[ \\t]{2,}", " ").replaceAll("\\n\\s*\\n+", "\n");
-        if (h.length() > 150000) {
+        if (h.length() > 100000) {
             String t = BoxStore.text(h);
             h = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body><pre style=\"white-space:pre-wrap;font-family:Arial,sans-serif\">"
                     + t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") + "</pre></body></html>";
@@ -330,11 +376,10 @@ public final class MailDb {
             if (e == null) continue;
             String k = MailStore.key(e.optString("id"));
             String h = EmailStore.load(c, k, "html");
-            if (!h.isEmpty()) bodies.put(e.optString("id"), slim(h));
+            if (!h.isEmpty()) bodies.put(e.optString("id"), deflate(slim(h)));
         }
         loadSentFromPrefs(c);
-        byte[] gz = encodeGz(c);
-        try (FileOutputStream o = new FileOutputStream(local(c))) { o.write(gz); } catch (Exception e) { return; }
+        try (FileOutputStream o = new FileOutputStream(local(c))) { encodeTo(c, o); } catch (Exception e) { return; }
         for (int i = 0; i < rows.length(); i++) {
             JSONObject e = rows.optJSONObject(i);
             if (e == null) continue;
@@ -398,13 +443,18 @@ public final class MailDb {
             if (head.status == 200 && (known.isEmpty() || !head.etag.equals(known))) {
                 Http.Bin g = Http.bin("GET", url(s, mode, BOX_FILE), hdr(s, mode, null), null, 120000);
                 if (g.status == 200 && g.body.length > 0) {
-                    String csv = read(new ByteArrayInputStream(g.body));
-                    synchronized (MailDb.class) { merge(c, csv); }
+                    JSONArray rr = new JSONArray();
+                    Map<String, byte[]> rb = new HashMap<>();
+                    JSONArray rs = new JSONArray();
+                    decodeStream(new ByteArrayInputStream(g.body), rr, rb, rs);
+                    g.body = null;
+                    synchronized (MailDb.class) { merge(c, rr, rb, rs); }
                     Prefs.put(c, "maildb_etag", g.etag.isEmpty() ? head.etag : g.etag);
                 }
             }
             boolean dirty = "1".equals(Prefs.get(c, "maildb_dirty", "")) || head.status == 404;
-            byte[] gz = encodeGz(c);
+            saveNow(c);
+            byte[] gz = readFile(local(c));
             if (dirty) {
                 Http.Bin p = Http.bin("PUT", url(s, mode, BOX_FILE), hdr(s, mode, "application/gzip"), gz, 180000);
                 if (p.status < 200 || p.status >= 300) {
@@ -417,26 +467,26 @@ public final class MailDb {
                 Prefs.put(c, "maildb_dirty", "");
             }
             Prefs.put(c, "box_mode", String.valueOf(mode));
-            saveNow(c);
             res.put("ok", true);
             res.put("count", size(c));
             res.put("bytes", gz.length);
             Prefs.put(c, "maildb_bytes", String.valueOf(gz.length));
             Prefs.put(c, "mailbox_last", String.valueOf(System.currentTimeMillis()));
             Prefs.put(c, "mailbox_err", "");
-        } catch (Exception e) {
-            try { res.put("ok", false); res.put("error", e.getMessage()); } catch (Exception ignored) { }
-            Prefs.put(c, "mailbox_err", e.getMessage());
+        } catch (Throwable e) {
+            String msg = e instanceof OutOfMemoryError ? "Memori tidak mencukupi" : String.valueOf(e.getMessage());
+            try { res.put("ok", false); res.put("error", msg); } catch (Exception ignored) { }
+            Prefs.put(c, "mailbox_err", msg);
         }
         return res;
     }
 
     /** Gabung CSV dari Box ke salinan tempatan. */
-    private static void merge(Context c, String csv) throws Exception {
-        JSONArray rr = new JSONArray();
-        Map<String, String> rb = new HashMap<>();
-        JSONArray rs = new JSONArray();
-        decode(csv, rr, rb, rs);
+    private static byte[] readFile(File f) throws Exception {
+        try (InputStream in = new FileInputStream(f)) { return readAll(in); }
+    }
+
+    private static void merge(Context c, JSONArray rr, Map<String, byte[]> rb, JSONArray rs) throws Exception {
         Map<String, JSONObject> local = new HashMap<>();
         for (int i = 0; i < rows.length(); i++) { JSONObject e = rows.optJSONObject(i); if (e != null) local.put(e.optString("id"), e); }
         boolean changed = false;
