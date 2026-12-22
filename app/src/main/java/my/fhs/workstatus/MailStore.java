@@ -115,6 +115,9 @@ public final class MailStore {
             e.put("read", seen);
             e.put("group", "");
             e.put("ics", m.calendar.length() > 0);
+            JSONArray att = new JSONArray();
+            for (String[] a0 : m.attachments) att.put(a0[0] + "|" + a0[1] + "|" + a0[2]);
+            e.put("att", att);
             a.put(e);
             // susun terbaru dahulu, hadkan saiz
             List<JSONObject> l = new ArrayList<>();

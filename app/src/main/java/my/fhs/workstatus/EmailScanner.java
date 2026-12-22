@@ -54,8 +54,7 @@ public final class EmailScanner {
             int port = Prefs.integer(c, "imap_port", 993);
             String user = Prefs.get(c, "imap_user", "").trim();
             String pass = Prefs.get(c, "imap_pass", "");
-            String folder = Prefs.get(c, "imap_folder", "INBOX").trim();
-            if (folder.isEmpty()) folder = "INBOX";
+            String folderSetting = Prefs.get(c, "imap_folder", "*").trim(); // "*" = semua folder emel masuk
             int days = Math.max(1, Prefs.integer(c, "imap_days", 30)); // tab Emel: semua emel masuk 30 hari
             int maxPerRun = 600; // cukup untuk isi peti masuk 30 hari pada imbasan pertama
 
@@ -68,34 +67,49 @@ public final class EmailScanner {
             int scanned = 0, candidates = 0, invites = 0, newMails = 0;
             try {
                 imap.cmd("LOGIN " + q(user) + " " + q(pass));
-                Resp sel = imap.cmd("SELECT " + q(folder));
-                String uidValidity = "0";
-                for (String l : sel.lines) {
-                    Matcher mv = Pattern.compile("UIDVALIDITY (\\d+)").matcher(l);
-                    if (mv.find()) uidValidity = mv.group(1);
-                }
                 Calendar cal = Calendar.getInstance();
                 cal.add(Calendar.DAY_OF_YEAR, -days);
                 String since = new SimpleDateFormat("d-MMM-yyyy", Locale.ENGLISH).format(cal.getTime());
-                Resp sr = imap.cmd("UID SEARCH SINCE " + since);
-                List<String> uids = new ArrayList<>();
-                for (String l : sr.lines) {
-                    if (l.startsWith("* SEARCH")) {
-                        for (String t : l.substring(8).trim().split("\\s+")) if (!t.isEmpty()) uids.add(t);
+                long oldLimit = System.currentTimeMillis() - 21L * 24 * 3600_000L; // Claude cari mesyuarat hanya 21 hari terkini
+                // rancang: semua folder emel masuk, emel terbaru yang belum diimbas dahulu
+                List<Plan> plan = new ArrayList<>();
+                int budget = maxPerRun;
+                for (String fo : resolveFolders(imap, folderSetting)) {
+                    if (budget <= 0) break;
+                    Resp sel;
+                    try { sel = imap.cmd("SELECT " + q(fo)); } catch (Exception e) { continue; }
+                    Plan pl = new Plan();
+                    pl.folder = fo;
+                    for (String l : sel.lines) {
+                        Matcher mv = Pattern.compile("UIDVALIDITY (\\d+)").matcher(l);
+                        if (mv.find()) pl.uv = mv.group(1);
                     }
+                    Resp sr;
+                    try { sr = imap.cmd("UID SEARCH SINCE " + since); } catch (Exception e) { continue; }
+                    List<String> uids = new ArrayList<>();
+                    for (String l : sr.lines) {
+                        if (l.startsWith("* SEARCH")) {
+                            for (String t : l.substring(8).trim().split("\\s+")) if (!t.isEmpty()) uids.add(t);
+                        }
+                    }
+                    // proses dari LAMA ke BARU supaya pindaan jemputan (SEQUENCE lebih tinggi) menimpa versi lama
+                    for (int i = uids.size() - 1; i >= 0 && budget > 0; i--) {
+                        String key = fo + ":" + pl.uv + ":" + uids.get(i);
+                        if (!seen.contains(key)) { pl.uids.add(0, uids.get(i)); budget--; }
+                    }
+                    if (!pl.uids.isEmpty()) plan.add(pl);
                 }
-                // pilih emel terbaru yang belum diimbas, kemudian proses dari LAMA ke BARU
-                // supaya pindaan jemputan (SEQUENCE lebih tinggi) menimpa versi lama
-                List<String> todo = new ArrayList<>();
-                for (int i = uids.size() - 1; i >= 0 && todo.size() < maxPerRun; i--) {
-                    String key = folder + ":" + uidValidity + ":" + uids.get(i);
-                    if (!seen.contains(key)) todo.add(0, uids.get(i));
-                }
+                int totalTodo = 0;
+                for (Plan pl : plan) totalTodo += pl.uids.size();
+                for (Plan pl : plan) {
+                String folder = pl.folder, uidValidity = pl.uv;
+                try { imap.cmd("SELECT " + q(folder)); } catch (Exception e) { continue; }
+                List<String> todo = pl.uids;
                 for (String uid : todo) {
                     String key = folder + ":" + uidValidity + ":" + uid;
                     Resp fr = imap.cmd("UID FETCH " + uid + " (FLAGS BODY.PEEK[]<0.250000>)");
                     scanned++;
-                    Prefs.put(c, "scan_prog", scanned + "/" + todo.size());
+                    Prefs.put(c, "scan_prog", scanned + "/" + totalTodo);
                     String raw = fr.literals.isEmpty() ? "" : new String(fr.literals.get(0), StandardCharsets.ISO_8859_1);
                     MimeUtil.Msg msg = MimeUtil.parse(raw);
                     String ref = msg.messageId.isEmpty() ? key : msg.messageId;
@@ -137,6 +151,7 @@ public final class EmailScanner {
                     // 2) Emel biasa yang menyebut mesyuarat — Claude baca teks
                     String text = msg.text();
                     if (!KEYWORDS.matcher(msg.subject + "\n" + text).find()) continue;
+                    if (MailStore.parseDate(msg.date) < oldLimit) continue; // emel lama: masuk peti masuk sahaja
                     candidates++;
                     if (!useClaude || claudeErr != null) { seen.remove(key); continue; } // cuba lagi bila Claude tersedia
                     JSONArray ms;
@@ -158,6 +173,7 @@ public final class EmailScanner {
                         found.put(mt);
                     }
                 }
+                } // folder
                 try { imap.cmd("LOGOUT"); } catch (Exception ignored) { }
             } finally {
                 imap.close();
@@ -240,6 +256,44 @@ public final class EmailScanner {
 
     private static String q(String s) {
         return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
+    static final class Plan {
+        String folder, uv = "0";
+        final List<String> uids = new ArrayList<>();
+    }
+
+    private static final Pattern LIST_RE = Pattern.compile("^\\* LIST \\(([^)]*)\\) (\"[^\"]*\"|NIL) (.+)$");
+    private static final Pattern SKIP_LEAF = Pattern.compile(
+            "(sent|sent items|sent messages|sent mail|draft|drafts|trash|deleted|deleted items|deleted messages|junk|junk e-?mail|spam|bulk mail|outbox|archive|archives|bin|notes|calendar|contacts|tasks|journal|conversation history|sync issues.*)",
+            Pattern.CASE_INSENSITIVE);
+
+    /** "*" = INBOX + semua folder emel masuk (kecuali Sent/Drafts/Trash/Junk/Spam/Archive). Atau senarai dipisah koma. */
+    static List<String> resolveFolders(Imap imap, String setting) throws IOException {
+        List<String> out = new ArrayList<>();
+        String st = setting == null ? "" : setting.trim();
+        if (!st.isEmpty() && !st.equals("*") && !st.equalsIgnoreCase("semua") && !st.equalsIgnoreCase("all")) {
+            for (String f : st.split(",")) if (!f.trim().isEmpty()) out.add(f.trim());
+            return out;
+        }
+        out.add("INBOX");
+        Resp lr;
+        try { lr = imap.cmd("LIST \"\" \"*\""); } catch (Exception e) { return out; }
+        for (String l : lr.lines) {
+            Matcher m = LIST_RE.matcher(l);
+            if (!m.find()) continue;
+            String flags = m.group(1).toLowerCase(Locale.ROOT);
+            String name = m.group(3).trim();
+            if (name.startsWith("\"") && name.endsWith("\"")) name = name.substring(1, name.length() - 1);
+            if (name.equalsIgnoreCase("INBOX") || name.contains("<lit>")) continue;
+            if (flags.contains("\\noselect") || flags.contains("\\nonexistent") || flags.contains("\\sent") || flags.contains("\\drafts")
+                    || flags.contains("\\trash") || flags.contains("\\junk") || flags.contains("\\all") || flags.contains("\\flagged")) continue;
+            String delim = m.group(2).replace("\"", "");
+            String leaf = delim.isEmpty() || delim.equals("NIL") ? name : name.substring(name.lastIndexOf(delim) + 1);
+            if (SKIP_LEAF.matcher(leaf.trim()).matches()) continue;
+            out.add(name);
+        }
+        return out;
     }
 
     static final class Resp {

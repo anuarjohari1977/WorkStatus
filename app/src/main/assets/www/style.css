@@ -464,3 +464,7 @@ nav#tabs button[data-tab="analisis"].on .ic{background:var(--gA)}
 @media (max-width:720px){.mframe{height:60vh}}
 .mprog{align-self:center;font-family:var(--mono);font-size:12.5px;color:var(--amber)}
 .mdays{font-family:var(--mono);font-size:12px;color:var(--dim);margin:-4px 0 10px}
+.matt{font-family:var(--mono);font-size:12px;color:var(--amber);margin-right:6px}
+.matts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.attchip{font-size:12.5px;border:1px solid rgba(255,176,32,.45);background:rgba(255,176,32,.07);color:#F3DDAA;border-radius:8px;padding:4px 9px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attchip small{color:var(--dim);margin-left:4px}

@@ -109,6 +109,7 @@ public final class EmailStore {
                 .append(".cal{margin:10px 16px 0;padding:8px 12px;border-radius:8px;background:#fff7e0;border:1px solid #f2c94c;font-size:12.5px;color:#6b4e00}")
                 .append(".bd{padding:14px 16px;overflow-wrap:anywhere}.bd img{max-width:100%;height:auto}.bd table{max-width:100%}")
                 .append(".pl{white-space:pre-wrap;font-family:inherit;margin:0}")
+                .append(".att{margin:0 16px 16px;padding:10px 12px;border:1px solid #e3e6ea;border-radius:8px;background:#f6f8fb;font-size:13px;line-height:1.7}.att span{color:#80868b}")
                 .append("</style>").append(styles).append("</head><body>")
                 .append("<div class=\"hd\"><div class=\"sj\">").append(esc(m.subject.isEmpty() ? "(tiada subjek)" : m.subject)).append("</div>")
                 .append("<div class=\"mt\"><b>Daripada:</b> ").append(esc(m.from)).append("<br>");
@@ -116,7 +117,16 @@ public final class EmailStore {
         if (!m.cc.isEmpty()) sb.append("<b>Sk:</b> ").append(esc(m.cc)).append("<br>");
         sb.append("<b>Tarikh:</b> ").append(esc(m.date)).append("</div></div>");
         if (m.calendar.length() > 0) sb.append("<div class=\"cal\">📅 Emel ini mengandungi jemputan kalendar (.ics)</div>");
-        sb.append("<div class=\"bd\">").append(body).append("</div></body></html>");
+        sb.append("<div class=\"bd\">").append(body).append("</div>");
+        if (!m.attachments.isEmpty()) {
+            sb.append("<div class=\"att\"><b>📎 Lampiran (").append(m.attachments.size()).append(")</b>");
+            for (String[] a : m.attachments) {
+                long kb = Math.max(1, Long.parseLong(a[2]) / 1024);
+                sb.append("<div>• ").append(esc(a[0])).append(" <span>(").append(kb >= 1024 ? (kb / 1024) + " MB" : kb + " KB").append(")</span></div>");
+            }
+            sb.append("</div>");
+        }
+        sb.append("</body></html>");
         return sb.toString();
     }
 

@@ -19,6 +19,8 @@ public final class MimeUtil {
         /** Imej dalam emel: Content-ID -> data URI (untuk paparan emel asal) */
         public final Map<String, String> images = new LinkedHashMap<>();
         public int imageBytes = 0;
+        /** Lampiran: {nama, jenis, saiz bait (anggaran)} */
+        public final java.util.List<String[]> attachments = new java.util.ArrayList<>();
         public final StringBuilder plain = new StringBuilder();
         public final StringBuilder html = new StringBuilder();
         public final StringBuilder calendar = new StringBuilder();
@@ -115,6 +117,17 @@ public final class MimeUtil {
         if (fname == null) fname = param(disp0, "filename");
         boolean isCal = ctl.startsWith("text/calendar") || ctl.startsWith("application/ics")
                 || (fname != null && fname.toLowerCase(Locale.ROOT).endsWith(".ics"));
+        // lampiran (semua jenis fail): rekod nama & saiz
+        String fn0 = param(p.headers.getOrDefault("content-disposition", ""), "filename");
+        if (fn0 == null) fn0 = param(ct, "name");
+        if (fn0 != null || disp.startsWith("attachment")) {
+            String fname0 = fn0 == null ? "lampiran" : fileName(fn0);
+            boolean inlineImg = ctl.startsWith("image/") && !p.headers.getOrDefault("content-id", "").isEmpty() && !disp.startsWith("attachment");
+            if (!inlineImg && !isCalPart(ctl, fname0)) {
+                long size = cte.contains("base64") ? p.body.replaceAll("[^A-Za-z0-9+/=]", "").length() * 3L / 4 : p.body.length();
+                m.attachments.add(new String[]{fname0, ctl.split(";")[0].trim(), String.valueOf(size)});
+            }
+        }
         // imej sebaris (logo, tandatangan, screenshot dalam emel)
         if (ctl.startsWith("image/") && cte.contains("base64")) {
             String cid = p.headers.getOrDefault("content-id", "").replaceAll("[<>\\s]", "");
@@ -137,6 +150,20 @@ public final class MimeUtil {
         if (isCal) m.calendar.append(text).append('\n');
         else if (ctl.startsWith("text/html")) m.html.append(text).append('\n');
         else m.plain.append(text).append('\n');
+    }
+
+    private static boolean isCalPart(String ctl, String name) {
+        return ctl.startsWith("text/calendar") || ctl.startsWith("application/ics") || name.toLowerCase(Locale.ROOT).endsWith(".ics");
+    }
+
+    /** Nama fail: RFC 2047 (=?UTF-8?B?..?=) atau RFC 2231 (UTF-8''nama%20fail). */
+    static String fileName(String raw) {
+        String v = raw.trim();
+        int i = v.indexOf("''");
+        if (i > 0 && i < 20) {
+            try { return java.net.URLDecoder.decode(v.substring(i + 2).replace("+", "%2B"), v.substring(0, i)); } catch (Exception ignored) { }
+        }
+        return decodeWords(v);
     }
 
     private static Charset charset(String cs) {

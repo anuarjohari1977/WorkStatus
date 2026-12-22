@@ -50,7 +50,7 @@ function vEmel() {
   loadMails();
   const groups = mailGroups();
   const q = MQUERY.toLowerCase();
-  const inQ = m => !q || [m.from, m.subject, m.snippet, m.to].some(x => String(x || '').toLowerCase().includes(q));
+  const inQ = m => !q || [m.from, m.subject, m.snippet, m.to, m.folder, (m.att || []).join(' ')].some(x => String(x || '').toLowerCase().includes(q));
   const counts = {}; groups.forEach(g => counts[g] = { n: 0, u: 0 });
   MAILS.forEach(m => { const g = m.group || groups[groups.length - 1]; if (!counts[g]) counts[g] = { n: 0, u: 0 }; counts[g].n++; if (!m.read) counts[g].u++; });
   const list = MAILS.filter(m => (MGROUP === 'Semua' || (m.group || groups[groups.length - 1]) === MGROUP) && inQ(m));
@@ -71,7 +71,7 @@ function vEmel() {
       <i class="mdot"></i>
       <div class="mb">
         <div class="mt1"><span class="mfrom">${esc(m.fromName || m.from)}</span><span class="mdate">${mailWhen(m.ts)}</span></div>
-        <div class="msub">${m.replied ? '<span class="mrep">↩</span>' : ''}${m.ics ? '<span class="mics">📅</span>' : ''}${esc(m.subject || '(tiada subjek)')}</div>
+        <div class="msub">${m.replied ? '<span class="mrep">↩</span>' : ''}${m.ics ? '<span class="mics">📅</span>' : ''}${(m.att || []).length ? `<span class="matt">📎${m.att.length}</span>` : ''}${esc(m.subject || '(tiada subjek)')}</div>
         <div class="msnip">${esc(m.snippet || '')}</div>
       </div>
       <span class="mgrp" style="--gc:${groupColor(m.group)}">${esc(m.group || '…')}</span>
@@ -99,7 +99,8 @@ function openMail(id, mode) {
   openSheet('EMEL', `<div class="mgrid">
     <div class="mleft">
       <div class="mhead"><div class="msj">${esc(m.subject || '(tiada subjek)')}</div>
-        <div class="mmeta"><b>${esc(m.fromName || m.from)}</b> &lt;${esc(m.fromEmail || '')}&gt;<br>Kepada: ${esc(m.to || '')}${m.cc ? '<br>Sk: ' + esc(m.cc) : ''}<br>${esc(m.date || '')}</div>
+        <div class="mmeta"><b>${esc(m.fromName || m.from)}</b> &lt;${esc(m.fromEmail || '')}&gt;<br>Kepada: ${esc(m.to || '')}${m.cc ? '<br>Sk: ' + esc(m.cc) : ''}<br>${esc(m.date || '')}${m.folder && m.folder !== 'INBOX' ? ` · 📁 ${esc(m.folder.replace(/^INBOX[./]/, ''))}` : ''}</div>
+        ${(m.att || []).length ? `<div class="matts">${m.att.map(a => { const [n, t, sz] = String(a).split('|'); const kb = Math.max(1, Math.round((+sz || 0) / 1024)); return `<span class="attchip">📎 ${esc(n)} <small>${kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'}</small></span>`; }).join('')}</div>` : ''}
         <div class="mtools"><select id="mo_grp">${groups.map(g => `<option ${g === m.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
           <button class="btn" id="mo_reply">↩ Balas</button><button class="btn ghost" id="mo_all">↩↩ Balas semua</button><button class="btn ghost" id="mo_fwd">↪ Majukan</button></div></div>
       <div class="epbody mframe" id="mo_body"></div>
