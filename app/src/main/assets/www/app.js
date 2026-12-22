@@ -65,14 +65,14 @@ function countdown(ms) {
 
 /* ================= CSV ================= */
 const COLS = ['id', 'project', 'subproject', 'title', 'lead', 'start_date', 'due_date', 'status', 'notes', 'remark', 'done_date', 'updated', 'deleted',
-  'type', 'meeting_time', 'end_time', 'location', 'source', 'email_ref', 'ics_uid', 'ics_seq', 'skip', 'sk_updates'];
+  'type', 'meeting_time', 'end_time', 'location', 'source', 'email_ref', 'ics_uid', 'ics_seq', 'skip', 'sk_updates', 'sk_files'];
 const ALIAS = {
   id: ['id'], project: ['project', 'projek', 'projects'], subproject: ['subproject', 'subprojek', 'sub', 'sub project', 'kategori'],
   title: ['title', 'tugasan', 'task', 'tajuk'], lead: ['lead', 'leads', 'pic'], start_date: ['start_date', 'start', 'tarikh_mula', 'tarikh mula', 'mula'],
   due_date: ['due_date', 'due', 'tarikh_due', 'tarikh due'], status: ['status'], notes: ['notes', 'note', 'noted', 'catatan'],
   remark: ['remark', 'remarks'], done_date: ['done_date', 'tarikh_siap', 'tarikh siap'], updated: ['updated'], deleted: ['deleted'],
   type: ['type', 'jenis'], meeting_time: ['meeting_time', 'masa', 'time', 'start_time', 'masa_mula'], end_time: ['end_time', 'masa_tamat'],
-  location: ['location', 'lokasi', 'tempat'], source: ['source', 'sumber'], email_ref: ['email_ref'], ics_uid: ['ics_uid'], ics_seq: ['ics_seq'], skip: ['skip', 'tidak_terlibat'], sk_updates: ['sk_updates'],
+  location: ['location', 'lokasi', 'tempat'], source: ['source', 'sumber'], email_ref: ['email_ref'], ics_uid: ['ics_uid'], ics_seq: ['ics_seq'], skip: ['skip', 'tidak_terlibat'], sk_updates: ['sk_updates'], sk_files: ['sk_files'],
 };
 function csvRows(text) {
   text = String(text || '').replace(/^﻿/, '');
@@ -109,6 +109,7 @@ function parseCsv(text) {
       meeting_time: normTime(g('meeting_time')), end_time: normTime(g('end_time')), location: g('location'), source: g('source'), email_ref: g('email_ref'),
       ics_uid: g('ics_uid'), ics_seq: +g('ics_seq') || 0, skip: /^(1|true|ya|yes)$/i.test(g('skip')) ? 1 : 0,
       sk_updates: (() => { try { const v = JSON.parse(g('sk_updates') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } })(),
+      sk_files: (() => { try { const v = JSON.parse(g('sk_files') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } })(),
     };
     // lajur lain (cth. update/gambar dari versi app lain) disimpan utuh dan ditulis semula
     if (extraCols.length) { t._x = {}; for (const c of extraCols) t._x[c.h] = r[c.i] == null ? '' : r[c.i]; }
@@ -120,7 +121,7 @@ function toCsv(list) {
   const q = v => { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   const sorted = [...list].sort((a, b) => String(a.id).localeCompare(String(b.id)));
   const extra = []; for (const t of sorted) if (t._x) for (const k in t._x) if (!extra.includes(k) && !COLS.includes(k)) extra.push(k);
-  const val = (t, c) => c === 'sk_updates' ? (Array.isArray(t.sk_updates) && t.sk_updates.length ? JSON.stringify(t.sk_updates) : '') : t[c];
+  const val = (t, c) => c === 'sk_updates' || c === 'sk_files' ? (Array.isArray(t[c]) && t[c].length ? JSON.stringify(t[c]) : '') : t[c];
   const row = t => COLS.map(c => q(val(t, c))).concat(extra.map(k => q(t._x ? t._x[k] : ''))).join(',');
   return '\uFEFF' + COLS.concat(extra.map(q)).join(',') + '\r\n' + sorted.map(row).join('\r\n') + '\r\n';
 }
@@ -941,10 +942,11 @@ function openMeetingEditor(m) {
 
 /* ================= NOTES / UPDATE (mesyuarat & tugasan) ================= */
 const ups = r => Array.isArray(r.sk_updates) ? r.sk_updates : [];
+const lamps = r => Array.isArray(r.sk_files) ? r.sk_files : [];
 function updSummary(r) {
-  const u = ups(r); if (!u.length) return '';
+  const u = ups(r), nf = lamps(r).length; if (!u.length && !nf) return '';
   const imgs = u.reduce((a, x) => a + (x.imgs || []).length, 0), last = u.map(x => x.date).sort().pop();
-  return `<div class="updsum">📝 ${u.length} update${imgs ? ` · 🖼 ${imgs} gambar` : ''} · terkini ${dmy(last)}</div>`;
+  return `<div class="updsum">${u.length ? `📝 ${u.length} update` : ''}${imgs ? ` · 🖼 ${imgs} gambar` : ''}${nf ? `${u.length ? ' · ' : ''}📎 ${nf} lampiran` : ''}${last ? ` · terkini ${dmy(last)}` : ''}</div>`;
 }
 /* gambar: setempat + folder share Nextcloud (StatusKerja_img_<nama>.jpg) */
 const cloudImgName = n => 'StatusKerja_img_' + n;
@@ -1022,6 +1024,12 @@ function updPane() {
       <button type="button" class="btn savebig" id="upd_save">SIMPAN UPDATE</button>
       <div class="status-err" id="upd_err"></div>
     </div>
+    <div class="lampbox">
+      <div class="updh">📎 LAMPIRAN FAIL <small>disimpan dalam Box</small></div>
+      <label class="btn ob lampadd">📎 Tambah lampiran (PDF, Word, Excel, gambar…)<input type="file" id="lamp_in" multiple hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,image/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv,application/zip"></label>
+      <div class="lampchips" id="lamp_list"></div>
+      <div class="avbody lampview" id="lamp_view"><div class="updempty">Tiada lampiran. Fail yang dimuat naik dipapar di sini — ketik untuk skrin penuh.</div></div>
+    </div>
     <div class="updfoot"><button type="button" class="btn fcyan" id="upd_pdf">⬇ PDF</button><button type="button" class="btn fgreen" id="upd_share">↗ SHARE</button><button type="button" class="btn fpink" id="upd_rep">📄 LAPORAN</button></div>
   </div>`;
 }
@@ -1079,10 +1087,98 @@ function mountUpdates(sh, r, isNew) {
     toast(isNew ? 'Update ditambah — tekan Tambah/Simpan untuk simpan rekod' : 'Update disimpan');
     if (!isNew) setTimeout(flushUploads, 2500);
   };
+  mountLampiran(sh, r, isNew);
   sh.querySelector('#upd_pdf').onclick = () => exportPdf(r);
   sh.querySelector('#upd_share').onclick = () => shareRecord(r);
   sh.querySelector('#upd_rep').onclick = () => makeReport(r);
   drawList();
+}
+/* ---------- LAMPIRAN FAIL (Box: share lampiran) ---------- */
+function lampName(sh, r, orig) {
+  const v = sel => { const el = sh.querySelector(sel); return el && el.value ? el.value.trim() : ''; };
+  const isM = r.type === 'meeting';
+  const parts = isM
+    ? ['MESYUARAT', v('#m_project') || (r.project !== 'MESYUARAT' ? r.project : ''), v('#m_title') || r.title, v('#m_date') || r.start_date]
+    : ['TUGASAN', v('#f_project') || r.project, v('#f_sub') || r.subproject, v('#f_title') || r.title, T0()];
+  const clean = x => String(x || '').replace(/[\\/:*?"<>|\r\n\t]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const base = parts.map(clean).filter(Boolean).join('_');
+  const t = new Date(), hm = String(t.getHours()).padStart(2, '0') + String(t.getMinutes()).padStart(2, '0') + String(t.getSeconds()).padStart(2, '0');
+  const o = clean(orig).slice(0, 80) || 'fail';
+  return `${base}_${hm}_${o}`.slice(0, 220);
+}
+function mountLampiran(sh, r, isNew) {
+  const list = sh.querySelector('#lamp_list'), view = sh.querySelector('#lamp_view');
+  let cur = null;
+  const kb = n => { n = Math.max(1, Math.round((+n || 0) / 1024)); return n >= 1024 ? (n / 1024).toFixed(1) + ' MB' : n + ' KB'; };
+  const draw = () => {
+    const fs = lamps(r);
+    list.innerHTML = fs.map((f, i) => `<div class="lampchip ${cur === f.name ? 'on' : ''}" data-lamp="${i}"><span class="ln">📎 ${esc(f.orig || f.name)}</span><small>${kb(f.size)} · ${dmy(f.date || '')}</small><button type="button" class="udel" data-ldel="${i}" title="Padam lampiran">🗑</button></div>`).join('');
+    list.querySelectorAll('[data-lamp]').forEach(el => el.onclick = e => { if (!e.target.closest('[data-ldel]')) show(fs[+el.dataset.lamp]); });
+    list.querySelectorAll('[data-ldel]').forEach(b => b.onclick = async () => {
+      if (!b.dataset.c) { b.dataset.c = 1; b.textContent = 'Padam?'; b.classList.add('confirm'); return; }
+      const f = fs[+b.dataset.ldel]; b.textContent = '…';
+      const res = N ? await nAsync('lampDelete', f.name) : { ok: true };
+      if (!res.ok) { toast('Gagal padam dari Box: ' + (res.error || '')); return; }
+      r.sk_files = lamps(r).filter(x => x.name !== f.name);
+      if (!isNew) upsert({ ...r });
+      if (cur === f.name) { cur = null; view.innerHTML = '<div class="updempty">Lampiran dipadam.</div>'; }
+      draw(); toast('Lampiran dipadam dari Box');
+    });
+    if (!fs.length && !cur) view.innerHTML = '<div class="updempty">Tiada lampiran. Fail yang dimuat naik dipapar di sini — ketik untuk skrin penuh.</div>';
+  };
+  // paparan penuh dalam kotak; ketik = skrin penuh, ketik semula = saiz asal (sama seperti lampiran emel)
+  view.addEventListener('click', ev => { if (!ev.target.closest('a,button') && cur) toggleAttZoom(ev.currentTarget); });
+  const show = async f => {
+    if (view.classList.contains('zoom')) toggleAttZoom(view);
+    cur = f.name; draw();
+    view.innerHTML = `<div class="mload">☁ Membuka ${esc(f.orig || f.name)} dari Box…</div>`;
+    if (!N || !N.lampOpen) { view.innerHTML = '<div class="empty">Paparan lampiran hanya dalam app Android.</div>'; return; }
+    const res = await nAsync('lampOpen', f.name, f.type || '');
+    if (cur !== f.name) return;
+    renderAttInto(view, res, f.orig || f.name);
+  };
+  sh.querySelector('#lamp_in').onchange = async e => {
+    const files = [...(e.target.files || [])]; e.target.value = '';
+    for (const file of files) {
+      if (file.size > 30 * 1048576) { toast(`${file.name}: terlalu besar (maks 30 MB)`); continue; }
+      const name = lampName(sh, r, file.name);
+      view.innerHTML = `<div class="mload">☁ Memuat naik ${esc(file.name)} ke Box…</div>`;
+      const b64 = await new Promise(res => { const rd = new FileReader(); rd.onload = () => res(rd.result); rd.onerror = () => res(''); rd.readAsDataURL(file); });
+      const res = N ? await nAsync('lampUpload', name, b64, file.type || '') : { ok: true };
+      if (!res.ok) { view.innerHTML = `<div class="empty">⚠ Gagal muat naik ${esc(file.name)}: ${esc(res.error || '')}</div>`; continue; }
+      const f = { name, orig: file.name, size: file.size, type: file.type || '', date: T0(), at: Date.now() };
+      r.sk_files = [...lamps(r), f];
+      if (!isNew) upsert({ ...r });
+      toast('📎 Dimuat naik ke Box: ' + name, 4000);
+      await show(f);
+    }
+    draw();
+  };
+  draw();
+  const fs = lamps(r); if (fs.length) show(fs[fs.length - 1]);
+}
+/* Papar hasil AttachView (gambar / PDF / dokumen / teks) dalam satu bekas */
+async function renderAttInto(body, r, name) {
+  if (!r.ok) { body.innerHTML = `<div class="empty">⚠ Tidak dapat membuka: ${esc(r.error || '')}</div>`; return; }
+  if (r.kind === 'image') body.innerHTML = `<img class="avimg" src="${r.data}" alt="${esc(name)}">`;
+  else if (r.kind === 'text') body.innerHTML = `<pre class="avtext">${esc(r.text)}</pre>`;
+  else if (r.kind === 'html' || r.kind === 'htmldoc') {
+    const fr = document.createElement('iframe');
+    fr.setAttribute('sandbox', 'allow-same-origin'); fr.className = 'pvframe avframe';
+    fr.srcdoc = r.kind === 'htmldoc' ? r.html : `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:Roboto,Arial,sans-serif;font-size:14px;color:#202124;margin:14px;line-height:1.5}table{border-collapse:collapse;margin:8px 0;max-width:none}td{border:1px solid #d0d5dd;padding:4px 8px;vertical-align:top;white-space:pre-wrap;overflow-wrap:break-word;min-width:60px;max-width:420px}.tw{overflow:visible}h3{margin:16px 0 6px;font-size:15px}.slide{border:1px solid #d0d5dd;border-radius:8px;padding:10px 14px;margin:0 0 12px}.sn{font-size:12px;color:#667085;margin-bottom:4px}</style></head><body>${r.html}</body></html>`;
+    fr.onload = () => { fitAttFrame(fr); try { fr.contentDocument.addEventListener('click', ev => { if (!ev.target.closest('a')) toggleAttZoom(body); }); } catch (e) { } };
+    body.innerHTML = ''; body.appendChild(fr);
+  } else if (r.kind === 'pdf') {
+    body.innerHTML = `<div class="avpages"></div><div class="mload">Halaman 0 / ${r.pages}</div>`;
+    const wrap = body.querySelector('.avpages'), w = Math.round(Math.min(1600, (body.clientWidth || 700) * (window.devicePixelRatio || 1.5)));
+    for (let p = 0; p < r.pages; p++) {
+      if (!document.body.contains(body) || !wrap.isConnected) return;
+      const pg = await nAsync('attPage', p, w);
+      if (!pg.data || !wrap.isConnected) break;
+      wrap.insertAdjacentHTML('beforeend', `<img class="avpage" src="${pg.data}" alt="Halaman ${p + 1}">`);
+      const pl = body.querySelector('.mload'); if (pl) pl.textContent = p + 1 < r.pages ? `Halaman ${p + 1} / ${r.pages}…` : `${r.pages} halaman · ketik untuk skrin penuh`;
+    }
+  } else body.innerHTML = `<div class="empty">Pratonton tidak tersedia untuk jenis fail ini (${esc(r.type || name)}). Fail tersimpan dalam Box.</div>`;
 }
 function recordText(r) {
   const isM = r.type === 'meeting', L = [];

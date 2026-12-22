@@ -528,6 +528,45 @@ public class Bridge {
         return p == null ? "" : p[0];
     }
 
+    // ---------- Lampiran fail mesyuarat / tugasan (Box) ----------
+    @JavascriptInterface
+    public void lampUpload(int id, String name, String b64, String type) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try {
+                String d = b64.contains(",") ? b64.substring(b64.indexOf(',') + 1) : b64;
+                LampStore.put(act, name, java.util.Base64.getMimeDecoder().decode(d), type);
+                r.put("ok", true);
+            } catch (Throwable t) {
+                try { r.put("ok", false); r.put("error", String.valueOf(t.getMessage())); } catch (Exception ignored) { }
+            }
+            cb(id, r);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void lampOpen(int id, String name, String type) {
+        new Thread(() -> {
+            JSONObject r;
+            try { r = AttachView.render(act, LampStore.get(act, name), name, type); }
+            catch (Throwable t) {
+                r = new JSONObject();
+                try { r.put("ok", false); r.put("error", String.valueOf(t.getMessage())); } catch (Exception ignored) { }
+            }
+            cb(id, r);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void lampDelete(int id, String name) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try { LampStore.delete(act, name); r.put("ok", true); }
+            catch (Throwable t) { try { r.put("ok", false); r.put("error", String.valueOf(t.getMessage())); } catch (Exception ignored) { } }
+            cb(id, r);
+        }).start();
+    }
+
     @JavascriptInterface
     public boolean mailReady() {
         return MailDb.loaded();

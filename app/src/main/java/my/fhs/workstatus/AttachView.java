@@ -47,11 +47,18 @@ public final class AttachView {
         discard();
         String[] meta = new String[2];
         byte[] b = EmailScanner.fetchAttachment(c, id, idx, meta);
-        bytes = b;
-        name = meta[0];
-        type = meta[1] == null ? "" : meta[1].toLowerCase(Locale.ROOT);
+        JSONObject r = render(c, b, meta[0], meta[1]);
         mailId = id;
         index = idx;
+        return r;
+    }
+
+    /** Papar fail daripada bait (lampiran emel atau lampiran fail dalam Box). */
+    public static synchronized JSONObject render(Context c, byte[] b, String fname, String ftype) throws Exception {
+        discard();
+        bytes = b;
+        name = fname == null ? "" : fname;
+        type = ftype == null ? "" : ftype.toLowerCase(Locale.ROOT);
         JSONObject r = new JSONObject();
         r.put("ok", true);
         r.put("name", name);
