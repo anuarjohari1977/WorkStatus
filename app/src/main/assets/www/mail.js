@@ -142,6 +142,29 @@ function openMail(id, mode) {
   }, 'wide');
 }
 /* ---------- lampiran: buka & lihat sahaja; pilih Simpan di Box atau Padam ---------- */
+function toggleAttZoom(el) {
+  if (!el || el.querySelector('.mload:only-child')) return;
+  const scroller = el.closest('.sheet') || document.scrollingElement;
+  if (!el.classList.contains('zoom')) {
+    // ingat kedudukan asal (skrol helaian + skrol dalam lampiran relatif)
+    el._back = { sheet: scroller ? scroller.scrollTop : 0, pane: el.getBoundingClientRect().top };
+    const ph = document.createElement('div'); ph.className = 'avph'; ph.style.height = el.offsetHeight + 'px';
+    el.parentNode.insertBefore(ph, el); el._ph = ph;
+    el.classList.add('zoom'); document.body.appendChild(el);
+    el.insertAdjacentHTML('afterbegin', '<div class="avzhint">⤡ Ketik untuk kembali ke saiz asal</div>');
+    // tunjuk bahagian yang sedang dilihat
+    const off = Math.max(0, -el._back.pane);
+    el.scrollTop = off * (el.scrollHeight / Math.max(1, el._ph.offsetHeight));
+  } else {
+    el.classList.remove('zoom');
+    const h = el.querySelector('.avzhint'); if (h) h.remove();
+    if (el._ph && el._ph.parentNode) { el._ph.parentNode.insertBefore(el, el._ph); el._ph.remove(); }
+    el.scrollTop = 0;
+    if (scroller && el._back) scroller.scrollTop = el._back.sheet;
+  }
+}
+/* tutup paparan penuh (cth. emel ditutup ketika lampiran sedang dibesarkan) */
+function closeAttZoom() { document.querySelectorAll('body > .avbody.zoom').forEach(el => { if (el._ph && el._ph.isConnected) toggleAttZoom(el); else el.remove(); }); }
 function attSaved(m) { try { return JSON.parse(m.attBox || '{}') || {}; } catch (e) { return {}; } }
 function openAttachment(comp, m, idx, sheet) {
   const [name, type, sz] = String((m.att || [])[idx] || '').split('|');
@@ -159,6 +182,7 @@ function openAttachment(comp, m, idx, sheet) {
     <div class="avbody" id="av_body"><div class="mload">⏳ Membuka lampiran dari pelayan emel…</div></div></div>`;
   const $a = s => comp.querySelector(s);
   const close = msg => {
+    closeAttZoom();
     if (N && N.attDiscard) N.attDiscard();
     sheet.querySelectorAll('[data-att]').forEach(b => b.classList.remove('on'));
     if (document.body.contains(comp)) mountComposer(comp, m, back.mode || 'reply', back);
@@ -176,6 +200,8 @@ function openAttachment(comp, m, idx, sheet) {
     $a('.avmeta').insertAdjacentHTML('beforeend', ' · <b class="attok">✓ telah disimpan di Box</b>');
     toast('☁ Disimpan di Box: ' + r.file, 4000); syncMailBox();
   };
+  // ketik paparan lampiran = skrin penuh; ketik sekali lagi = kembali ke kedudukan & saiz asal
+  $a('#av_body').addEventListener('click', ev => { if (!ev.target.closest('a,button')) toggleAttZoom(ev.currentTarget); });
   if (!N || !N.attOpen) { $a('#av_body').innerHTML = '<div class="empty">Paparan lampiran hanya dalam app Android.</div>'; return; }
   nAsync('attOpen', m.id, idx).then(async r => {
     const body = $a('#av_body'); if (!body) return;
@@ -186,7 +212,11 @@ function openAttachment(comp, m, idx, sheet) {
       const fr = document.createElement('iframe');
       fr.setAttribute('sandbox', 'allow-same-origin'); fr.className = 'pvframe avframe';
       fr.srcdoc = r.kind === 'htmldoc' ? r.html : `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font-family:Roboto,Arial,sans-serif;font-size:14px;color:#202124;margin:14px;line-height:1.5}table{border-collapse:collapse;margin:8px 0}td{border:1px solid #d0d5dd;padding:4px 8px;vertical-align:top;white-space:pre-wrap}.tw{overflow:auto}h3{margin:16px 0 6px;font-size:15px}.slide{border:1px solid #d0d5dd;border-radius:8px;padding:10px 14px;margin:0 0 12px}.sn{font-size:12px;color:#667085;margin-bottom:4px}</style></head><body>${r.html}</body></html>`;
-      fr.onload = () => { try { fr.style.height = Math.max(500, fr.contentDocument.documentElement.scrollHeight + 8) + 'px'; } catch (e) { } };
+      fr.onload = () => {
+        try { fr.style.height = Math.max(500, fr.contentDocument.documentElement.scrollHeight + 8) + 'px'; } catch (e) { }
+        // ketikan di dalam dokumen juga membesar / mengecilkan paparan
+        try { fr.contentDocument.addEventListener('click', ev => { if (!ev.target.closest('a')) toggleAttZoom(body); }); } catch (e) { }
+      };
       body.innerHTML = ''; body.appendChild(fr);
     } else if (r.kind === 'pdf') {
       body.innerHTML = `<div class="avpages"></div><div class="mload" id="av_pl">Halaman 0 / ${r.pages}</div>`;
@@ -201,7 +231,7 @@ function openAttachment(comp, m, idx, sheet) {
     } else body.innerHTML = `<div class="empty">Pratonton tidak tersedia untuk jenis fail ini (${esc(r.type || r.name)}).<br>Anda boleh <b>Simpan di Box</b> untuk dibuka di komputer, atau <b>Padam</b>.</div>`;
   });
   // tutup emel = lampiran dibuang dari memori
-  const obs = new MutationObserver(() => { if (!document.body.contains(sheet)) { if (N && N.attDiscard) N.attDiscard(); obs.disconnect(); } });
+  const obs = new MutationObserver(() => { if (!document.body.contains(sheet)) { closeAttZoom(); if (N && N.attDiscard) N.attDiscard(); obs.disconnect(); } });
   obs.observe(document.getElementById('sheets'), { childList: true });
 }
 function openComposer(m, mode) {
