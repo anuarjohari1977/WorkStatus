@@ -367,7 +367,7 @@ function mergeMeetings(list, source) {
       if (ex && !ex.deleted) { ex.deleted = 1; ex.updated = Date.now(); ex.ics_seq = seq; cancelled++; nCall('ackPopup', ex.id + '|1D'); nCall('ackPopup', ex.id + '|5H'); }
       continue;
     }
-    if (ex && ex.deleted && !m.ics_uid) continue; // dipadam manual, emel biasa tidak hidupkan semula
+    if (ex && ex.deleted && (!m.ics_uid || seq <= (+ex.ics_seq || 0))) continue; // dipadam manual: hanya jemputan pindaan baharu menghidupkan semula
     const userNotes = ex && ex.source === 'manual' ? ex.notes : '';
     const rec = {
       id: ex ? ex.id : (m.id || newId()), type: 'meeting', title: m.title || 'Mesyuarat',
@@ -410,8 +410,10 @@ function mergeMsg(r) {
 let scanning = false;
 async function scanEmail(manual) {
   if (scanning) return; scanning = true;
-  if (manual) toast('Mengimbas emel…');
+  if (manual) toast('Mengimbas emel 30 hari…');
+  const poll = setInterval(() => { const p = N ? N.getPref('scan_prog') : ''; const el = document.getElementById('mProg'); if (el) el.textContent = p ? `Mengimbas ${p}…` : ''; }, 1500);
   const r = await nAsync('scanEmail');
+  clearInterval(poll); const pe = document.getElementById('mProg'); if (pe) pe.textContent = '';
   scanning = false;
   absorbPending();
   if (!r.ok) { if (manual) toast('Imbas emel gagal: ' + r.error, 4500); return r; }
@@ -1303,7 +1305,7 @@ function openSettings() {
     <div class="g2"><div class="fld"><label>Emel</label><input id="s_iuser" value="${v('imap_user')}" placeholder="nama@syarikat.com.my"></div>
       <div class="fld"><label>Kata laluan / App password</label><input id="s_ipass" type="password" value="${v('imap_pass')}"></div></div>
     <div class="g3"><div class="fld"><label>Folder</label><input id="s_ifold" value="${esc(P.get('imap_folder') || 'INBOX')}"></div>
-      <div class="fld"><label>Imbas (hari)</label><input id="s_idays" inputmode="numeric" value="${esc(P.get('imap_days') || '7')}"></div>
+      <div class="fld"><label>Imbas (hari)</label><input id="s_idays" inputmode="numeric" value="${esc(P.get('imap_days') || '30')}"></div>
       <div class="fld"><label>Setiap (minit)</label><select id="s_iint">${[15, 30, 60, 120, 240].map(n => `<option ${(+P.get('imap_interval') || 60) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
     <label class="toggle"><input type="checkbox" id="s_iauto" ${P.get('imap_auto') === '0' ? '' : 'checked'}> Imbas automatik di latar belakang</label>
     <div class="note warn">Gmail: aktifkan 2-Step Verification dan guna <b>App Password</b>. Microsoft 365/Outlook syarikat biasanya menyekat IMAP kata laluan — jika gagal, guna butang <b>Kongsi → Status Kerja</b> dalam app Outlook/Gmail, atau + → Tampal emel.</div>
@@ -1343,7 +1345,7 @@ function openSettings() {
         P.set('cloud_url', g('#s_url')); P.set('cloud_pass', sh.querySelector('#s_pass').value); P.set('cloud_file', g('#s_file') || DEFAULT_FILE);
         P.set('claude_key', g('#s_ckey')); P.set('claude_model', g('#s_cmodel'));
         P.set('imap_host', g('#s_ihost')); P.set('imap_port', g('#s_iport') || '993'); P.set('imap_user', g('#s_iuser')); P.set('imap_pass', sh.querySelector('#s_ipass').value);
-        P.set('imap_folder', g('#s_ifold') || 'INBOX'); P.set('imap_days', g('#s_idays') || '7'); P.set('imap_interval', g('#s_iint'));
+        P.set('imap_folder', g('#s_ifold') || 'INBOX'); P.set('imap_days', g('#s_idays') || '30'); P.set('imap_interval', g('#s_iint'));
         P.set('imap_auto', sh.querySelector('#s_iauto').checked ? '1' : '0');
       };
       sh.querySelectorAll('[data-host]').forEach(b => b.onclick = () => { sh.querySelector('#s_ihost').value = b.dataset.host; sh.querySelector('#s_iport').value = '993'; });
@@ -1475,6 +1477,11 @@ function init() {
   setTimeout(() => { if (calOn()) syncCalendar(); }, 3000);
   setTimeout(() => checkUpdate(false), 5000);
   setTimeout(() => { if (P.get('imap_host')) syncMailBox(); }, 8000);
+  if (N && P.get('mig_inbox30') !== '1') {
+    P.set('mig_inbox30', '1');
+    if ((+P.get('imap_days') || 0) < 30) P.set('imap_days', '30');
+    if (P.get('imap_host')) { N.resetEmailSeen(); setTimeout(() => scanEmail(false), 6000); }
+  }
   window.__onIntent();
   sync();
   setTimeout(maybeAutoScan, 4000);

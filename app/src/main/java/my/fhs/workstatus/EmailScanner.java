@@ -56,8 +56,8 @@ public final class EmailScanner {
             String pass = Prefs.get(c, "imap_pass", "");
             String folder = Prefs.get(c, "imap_folder", "INBOX").trim();
             if (folder.isEmpty()) folder = "INBOX";
-            int days = Math.max(1, Prefs.integer(c, "imap_days", 7));
-            int maxPerRun = 40;
+            int days = Math.max(1, Prefs.integer(c, "imap_days", 30)); // tab Emel: semua emel masuk 30 hari
+            int maxPerRun = 600; // cukup untuk isi peti masuk 30 hari pada imbasan pertama
 
             JSONArray seenArr = Prefs.arr(c, "imap_seen");
             Set<String> seen = new HashSet<>();
@@ -95,6 +95,7 @@ public final class EmailScanner {
                     String key = folder + ":" + uidValidity + ":" + uid;
                     Resp fr = imap.cmd("UID FETCH " + uid + " (FLAGS BODY.PEEK[]<0.250000>)");
                     scanned++;
+                    Prefs.put(c, "scan_prog", scanned + "/" + todo.size());
                     String raw = fr.literals.isEmpty() ? "" : new String(fr.literals.get(0), StandardCharsets.ISO_8859_1);
                     MimeUtil.Msg msg = MimeUtil.parse(raw);
                     String ref = msg.messageId.isEmpty() ? key : msg.messageId;
@@ -171,6 +172,7 @@ public final class EmailScanner {
             CalendarSync.addFromEmail(c, found);
             ReminderScheduler.addMeetings(c, found);
             Prefs.put(c, "imap_last_scan", String.valueOf(System.currentTimeMillis()));
+            Prefs.put(c, "scan_prog", "");
             String warn = !useClaude ? "Tiada kunci Claude — hanya jemputan kalendar (.ics) diproses"
                     : claudeErr != null ? "Claude API: " + claudeErr : "";
             Prefs.put(c, "imap_last_error", warn);
@@ -188,6 +190,7 @@ public final class EmailScanner {
         } catch (Exception e) {
             String msg = e.getMessage() == null ? e.toString() : e.getMessage();
             Prefs.put(c, "imap_last_error", msg);
+            Prefs.put(c, "scan_prog", "");
             try {
                 res.put("ok", false);
                 res.put("error", msg);

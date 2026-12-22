@@ -57,12 +57,14 @@ function vEmel() {
   const unread = MAILS.filter(m => !m.read).length;
   const chip = (g, n, u) => `<button class="chip mchip ${MGROUP === g ? 'on' : ''}" data-mg="${esc(g)}" style="${g !== 'Semua' ? `--gc:${groupColor(g)}` : ''}">${esc(g)} <b>${n}</b>${u ? `<i>${u}</i>` : ''}</button>`;
   const cfgOk = !!P.get('imap_host');
+  const days = +P.get('imap_days') || 30;
   return `
   <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
     <input id="mq" placeholder="Cari emel, pengirim, subjek…" value="${esc(MQUERY)}"></div>
   <div class="chips">${chip('Semua', MAILS.length, unread)}${groups.map(g => chip(g, (counts[g] || {}).n || 0, (counts[g] || {}).u || 0)).join('')}</div>
   <div class="mailbar"><button class="btn" id="mScan">⟳ Imbas emel</button><button class="btn ghost" id="mNew">✉ Tulis baru</button>
-    <button class="btn ghost" id="mRegroup">🏷 Kelaskan semula</button><span class="sp"></span><button class="btn ghost micbtn" id="mVoice">🎤 Arahan suara</button></div>
+    <button class="btn ghost" id="mRegroup">🏷 Kelaskan semula</button><span class="mprog" id="mProg">${N && N.getPref('scan_prog') ? 'Mengimbas ' + esc(N.getPref('scan_prog')) + '…' : ''}</span><span class="sp"></span><button class="btn ghost micbtn" id="mVoice">🎤 Arahan suara</button></div>
+  <div class="mdays">Semua emel masuk dalam ${days} hari lepas · ${MAILS.length} emel${+P.get('imap_last_scan') ? ' · imbasan terakhir ' + mailWhen(+P.get('imap_last_scan')) : ''}</div>
   ${!cfgOk ? `<div class="note warn">Tetapan emel (IMAP) belum diisi. Buka ⚙ Tetapan → EMEL (IMAP).</div>` : ''}
   <div class="mlist">${list.length ? list.map(m => `
     <div class="mrow ${m.read ? '' : 'unread'}" data-mail="${esc(m.id)}">

@@ -462,3 +462,5 @@ nav#tabs button[data-tab="analisis"].on .ic{background:var(--gA)}
 .vhelp{font-size:13px;color:var(--dim);margin:10px 0 16px;line-height:1.5}
 .vhelp b{color:var(--cyan);font-family:var(--mono)}
 @media (max-width:720px){.mframe{height:60vh}}
+.mprog{align-self:center;font-family:var(--mono);font-size:12.5px;color:var(--amber)}
+.mdays{font-family:var(--mono);font-size:12px;color:var(--dim);margin:-4px 0 10px}

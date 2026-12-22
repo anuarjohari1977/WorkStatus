@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
 public final class MailStore {
     private MailStore() {}
 
-    private static final int MAX = 600;
+    private static final int MAX = 3000;
     public static final String DEFAULT_GROUPS = "[" +
             "{\"name\":\"KPM\",\"hint\":\"Kementerian Pendidikan Malaysia, moe.gov.my, moe-dl, sekolah, PPD, JPN, SLA aduan sekolah\"}," +
             "{\"name\":\"JPS-IFOS 2\",\"hint\":\"Jabatan Pengairan dan Saliran, water.gov.my, JPS, IFOS 2.0, PRABN, ramalan banjir, PDSA, DRC\"}," +
@@ -121,7 +121,9 @@ public final class MailStore {
             for (int i = 0; i < a.length(); i++) l.add(a.getJSONObject(i));
             Collections.sort(l, (x, y) -> Long.compare(y.optLong("ts"), x.optLong("ts")));
             JSONArray out = new JSONArray();
-            for (int i = 0; i < l.size() && i < MAX; i++) out.put(l.get(i));
+            // simpan emel dalam tempoh imbasan (lalai 30 hari) sahaja
+            long keepFrom = System.currentTimeMillis() - (Math.max(30, Prefs.integer(c, "imap_days", 30)) + 1) * 24L * 3600_000L;
+            for (int i = 0; i < l.size() && out.length() < MAX; i++) if (l.get(i).optLong("ts") >= keepFrom) out.put(l.get(i));
             write(c, out);
             String k = key(key);
             EmailStore.save(c, k, "html", previewHtml);
