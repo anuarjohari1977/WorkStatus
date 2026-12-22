@@ -20,8 +20,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Peti masuk setempat untuk tab Emel: senarai ringan (inbox.json) + kandungan penuh setiap emel
- * (EmailStore: html untuk paparan, txt untuk konteks balasan Claude). Kumpulan ditentukan oleh Claude.
+ * Peti masuk tab Emel. Storan: MailDb (satu fail CSV termampat, statuskerja_emel.csv.gz dalam Box).
+ * Kumpulan: peraturan kata kunci/domain/folder, kemudian Claude.
  */
 public final class MailStore {
     private MailStore() {}
@@ -78,31 +78,17 @@ public final class MailStore {
             "{\"name\":\"Canon\",\"rules\":\"!@canon.com.my, !@canon.com, !@canon-asia.com, !@canon.co.jp, !@canon-europe.com, !canon\",\"hint\":\"emel daripada syarikat Canon\"}," +
             "{\"name\":\"Lain-lain\",\"rules\":\"\",\"hint\":\"semua emel lain: vendor, sebut harga, newsletter, notifikasi sistem\"}]";
 
-    private static File listFile(Context c) {
-        return new File(c.getFilesDir(), "inbox.json");
-    }
-
     public static synchronized JSONArray list(Context c) {
         try {
             if (batch != null) return new JSONArray(batch.toString());
-            File f = listFile(c);
-            if (!f.exists()) return new JSONArray();
-            try (FileInputStream in = new FileInputStream(f)) {
-                ByteArrayOutputStream b = new ByteArrayOutputStream();
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
-                return new JSONArray(new String(b.toByteArray(), StandardCharsets.UTF_8));
-            }
+            return MailDb.rows(c);
         } catch (Exception e) {
             return new JSONArray();
         }
     }
 
     private static synchronized void write(Context c, JSONArray a) {
-        try (FileOutputStream o = new FileOutputStream(listFile(c))) {
-            o.write(a.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignored) { }
+        MailDb.setRows(c, a);
     }
 
     public static String key(String k) {
@@ -176,10 +162,8 @@ public final class MailStore {
             JSONArray att = new JSONArray();
             for (String[] a0 : m.attachments) att.put(a0[0] + "|" + a0[1] + "|" + a0[2]);
             e.put("att", att);
-            // kandungan emel terus ke Box; tablet simpan sementara hanya jika Box tidak dapat dicapai
-            boolean boxed = BoxStore.put(c, key, previewHtml);
-            e.put("box", boxed ? 1 : 0);
-            if (!boxed) EmailStore.save(c, key(key), "html", previewHtml);
+            // kandungan emel masuk ke pangkalan data CSV (dimampat & disegerak ke Box)
+            MailDb.putBody(c, key, previewHtml);
             synchronized (MailStore.class) {
                 if (batch != null && a == batch) {
                     batch.put(e);
@@ -213,26 +197,14 @@ public final class MailStore {
             if (e != null && id.equals(e.optString("id"))) {
                 try {
                     JSONObject r = new JSONObject(e.toString());
-                    String html = EmailStore.load(c, key(id), "html");
-                    String txt = EmailStore.load(c, key(id), "txt");
+                    String html = MailDb.body(c, id);
                     r.put("html", html);
-                    r.put("text", txt.isEmpty() ? BoxStore.text(html) : txt);
+                    r.put("text", BoxStore.text(html));
                     return r;
                 } catch (Exception ignored) { }
             }
         }
         return new JSONObject();
-    }
-
-    /** Tandakan emel yang kandungannya sudah berada dalam Box. */
-    public static synchronized void markBox(Context c, List<String> ids) {
-        java.util.Set<String> set = new java.util.HashSet<>(ids);
-        JSONArray a = batch != null ? batch : list(c);
-        for (int i = 0; i < a.length(); i++) {
-            JSONObject e = a.optJSONObject(i);
-            if (e != null && set.contains(e.optString("id"))) set(e, "box", 1);
-        }
-        if (batch == null) write(c, a);
     }
 
     public static JSONArray groups(Context c) {

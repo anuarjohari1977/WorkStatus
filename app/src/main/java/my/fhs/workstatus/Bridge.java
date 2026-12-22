@@ -344,16 +344,13 @@ public class Bridge {
         }).start();
     }
 
-    /** Pindahkan salinan emel yang masih dalam tablet ke Box. */
+    /** Segerak pangkalan data emel (CSV termampat) dengan Box; kemudian buang fail emel lama di Box. */
     @JavascriptInterface
-    public void mailBoxFlush(int id) {
+    public void mailBoxSync(int id) {
         new Thread(() -> {
-            JSONObject r = new JSONObject();
-            try {
-                r.put("moved", BoxStore.flush(act));
-                r.put("ok", true);
-            } catch (Exception e) { /* ok=false */ }
+            JSONObject r = MailDb.syncBox(act);
             cb(id, r);
+            if (r.optBoolean("ok") && MailDb.cleanupBox(act) >= 0 && "1".equals(Prefs.get(act, "maildb_dirty", ""))) MailDb.syncBox(act);
         }).start();
     }
 

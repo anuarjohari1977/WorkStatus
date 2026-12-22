@@ -213,7 +213,9 @@ public final class EmailScanner {
                 Prefs.putNow(c, "imap_seen", keep.toString());
             }
 
-            try { BoxStore.flush(c); } catch (Exception ignored) { } // emel yang tertangguh -> Box, padam dari tablet
+            MailDb.saveNow(c);
+            final Context app = c.getApplicationContext();
+            new Thread(() -> { MailDb.syncBox(app); MailDb.cleanupBox(app); if ("1".equals(Prefs.get(app, "maildb_dirty", ""))) MailDb.syncBox(app); }).start(); // CSV -> Box
             EmailStore.cleanup(c, (Math.max(30, days) + 14L) * 24 * 3600_000L);
             addPending(c, found);
             CalendarSync.addFromEmail(c, found);

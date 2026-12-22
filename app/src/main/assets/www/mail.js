@@ -6,7 +6,7 @@
 
 let MAILS = [], MAILS_T = 0, MLIMIT = 150, MAIL_BODY = {}, MGROUP = 'Semua', MQUERY = '', MAIL_OPEN = null, COMPOSER = null, VOICE_TARGET = null, SEND_TIMER = null;
 const DEFAULT_MAILBOX = 'https://box.fhsbatwork.com.my/s/HiXY77DpDdANeke';
-const MAIL_FILE = 'statuskerja_emel.json';
+const MAIL_FILE = 'statuskerja_emel.csv.gz';
 
 /* ---------- data ---------- */
 function loadMails(force) {
@@ -70,7 +70,7 @@ function vEmel() {
   <div class="chips">${chip('Semua', MAILS.length, unread)}${groups.map(g => chip(g, (counts[g] || {}).n || 0, (counts[g] || {}).u || 0)).join('')}</div>
   <div class="mailbar"><button class="btn" id="mScan">⟳ Imbas emel</button><button class="btn ghost" id="mNew">✉ Tulis baru</button>
     <button class="btn ghost" id="mRegroup">🏷 Kelaskan semula</button><span class="mprog" id="mProg">${N && N.getPref('scan_prog') ? 'Mengimbas ' + esc(N.getPref('scan_prog')) + '…' : ''}</span><span class="sp"></span><button class="btn ghost micbtn" id="mVoice">🎤 Arahan suara</button></div>
-  <div class="mdays">Semua emel masuk dalam ${period} lepas · ${MAILS.length} emel · kandungan disimpan dalam Box${+P.get('imap_last_scan') ? ' · imbasan terakhir ' + mailWhen(+P.get('imap_last_scan')) : ''}</div>
+  <div class="mdays">Semua emel masuk dalam ${period} lepas · ${MAILS.length} emel · pangkalan data CSV dalam Box${+P.get('imap_last_scan') ? ' · imbasan terakhir ' + mailWhen(+P.get('imap_last_scan')) : ''}</div>
   ${!cfgOk ? `<div class="note warn">Tetapan emel (IMAP) belum diisi. Buka ⚙ Tetapan → EMEL (IMAP).</div>` : ''}
   <div class="mlist">${list.length ? list.slice(0, MLIMIT).map(m => `
     <div class="mrow ${m.read ? '' : 'unread'}" data-mail="${esc(m.id)}">
@@ -366,31 +366,13 @@ const mailboxCfg = () => ({ url: P.get('mailbox_url') || DEFAULT_MAILBOX, pass: 
 let mailSyncing = false, mailSyncTimer = null;
 function syncMailBox() { clearTimeout(mailSyncTimer); mailSyncTimer = setTimeout(doSyncMailBox, 1500); }
 async function doSyncMailBox() {
-  if (!N || mailSyncing) return; mailSyncing = true;
+  // Pangkalan data emel utama = satu fail CSV termampat dalam Box (statuskerja_emel.csv.gz).
+  // App segerak dua hala (gabung kumpulan / status balasan / emel dihantar dari peranti lain).
+  if (!N || mailSyncing || !N.mailBoxSync) return; mailSyncing = true;
   try {
-    loadMails();
-    const c = mailboxCfg();
-    const rd = await cloudRead(c);
-    let remote = { mails: [], sent: [] };
-    if (rd.exists) { try { remote = JSON.parse(rd.body); } catch (e) { } }
-    // gabung maklumat kumpulan / balasan dari peranti lain
-    const rmap = {}; (remote.mails || []).forEach(x => rmap[x.id] = x);
-    for (const m of MAILS) {
-      const r = rmap[m.id]; if (!r) continue;
-      if (r.manualGroup && !m.manualGroup && r.group) { mailSet(m.id, 'group', r.group); mailSet(m.id, 'manualGroup', true); }
-      if (r.replied && !m.replied) mailSet(m.id, 'replied', r.replied);
-    }
-    const ids = new Set(MAILS.map(m => m.id));
-    const mails = MAILS.concat((remote.mails || []).filter(x => !ids.has(x.id))).sort((a, b) => (b.ts || 0) - (a.ts || 0));
-    const sids = new Set(sentList().map(s => s.id));
-    const sent = sentList().concat((remote.sent || []).filter(s => !sids.has(s.id))).sort((a, b) => b.ts - a.ts).slice(0, 1000);
-    P.set('mail_sent', JSON.stringify(sent.slice(0, 300)));
-    const out = JSON.stringify({ app: 'StatusKerja', updated: new Date().toISOString(), owner: myEmail(), groups: mailGroups(), count: mails.length, mails, sent });
-    if (!rd.exists || out !== rd.body) await cloudWrite(c, rd, out);
-    // kandungan penuh setiap emel (emel_<id>.html) dimuat naik oleh app semasa imbasan;
-    // yang tertangguh (tiada internet) dipindah ke Box sekarang dan dipadam dari tablet
-    if (N.mailBoxFlush) { const f = await nAsync('mailBoxFlush'); if (f.moved) MAILS_T = 0; }
-    P.set('mailbox_last', String(Date.now())); P.set('mailbox_err', '');
+    const r = await nAsync('mailBoxSync');
+    if (!r.ok) throw new Error(r.error || 'Gagal segerak');
+    loadMails(true); if (TAB === 'emel' && !MAIL_OPEN && !COMPOSER) render();
   } catch (e) {
     P.set('mailbox_err', e.message);
   } finally { mailSyncing = false; }
@@ -426,7 +408,7 @@ function mailSettingsHtml() {
     <h3>DATA EMEL · BOX</h3>
     <div class="fld"><label>Link share Box untuk data emel</label><input id="s_mbox" value="${esc(P.get('mailbox_url') || DEFAULT_MAILBOX)}"></div>
     <div class="fld"><label>Kata laluan share (jika ada)</label><input id="s_mboxp" type="password" value="${v('mailbox_pass')}"></div>
-    <div class="note">Semua emel 6 bulan disimpan dalam Box, <b>bukan dalam tablet</b>: kandungan penuh setiap emel sebagai <b>emel_&lt;id&gt;.html</b> (dimuat naik terus semasa imbasan); senarai emel, kumpulan, status balasan & emel yang dihantar dalam <b>${MAIL_FILE}</b>. Tablet hanya simpan indeks ringkas (subjek, pengirim, tarikh) untuk senarai.</div>
+    <div class="note">Pangkalan data emel utama: <b>${MAIL_FILE}</b> dalam Box — satu fail CSV termampat (gzip) mengandungi semua emel 6 bulan (maklumat, kumpulan, status balasan, kandungan emel & emel yang dihantar). Saiz semasa: <b>${(+P.get('maildb_bytes') || 0) > 0 ? ((+P.get('maildb_bytes')) / 1048576).toFixed(2) + ' MB' : '—'}</b>${+P.get('box_clean_count') ? ` · ${P.get('box_clean_count')} fail emel lama dipadam dari Box` : ''}${P.get('box_clean_prog') ? ` · membersihkan fail lama ${esc(P.get('box_clean_prog'))}…` : ''}.<br>Fail CSV boleh dibuka terus di Excel selepas dinyahmampat (unzip .gz).</div>
     <div class="actions"><button class="btn" id="s_mboxsync">Sync data emel sekarang</button></div>
     <div id="s_mboxst" class="${P.get('mailbox_err') ? 'status-err' : 'status-ok'}">${P.get('mailbox_err') ? esc(P.get('mailbox_err')) : (+P.get('mailbox_last') ? 'Sync terakhir ' + hm(+P.get('mailbox_last')) : '')}</div>
 
@@ -458,7 +440,7 @@ function bindMailSettings(sh) {
     })));
   };
   g('#s_mregroup').onclick = async () => { save(); toast('Claude sedang mengelaskan semula…'); const r = await nAsync('mailClassify', true); toast(r.ok ? `${r.count} emel dikelaskan semula` : 'Gagal'); syncMailBox(); };
-  g('#s_mboxsync').onclick = async () => { save(); const st = g('#s_mboxst'); st.className = ''; st.textContent = 'Menyegerak…'; await doSyncMailBox(); const e = P.get('mailbox_err'); st.className = e ? 'status-err' : 'status-ok'; st.textContent = e || 'OK — disimpan dalam ' + MAIL_FILE; };
+  g('#s_mboxsync').onclick = async () => { save(); const st = g('#s_mboxst'); st.className = ''; st.textContent = 'Menyegerak…'; await doSyncMailBox(); const e = P.get('mailbox_err'); st.className = e ? 'status-err' : 'status-ok'; st.textContent = e || `OK — ${MAILS.length} emel disimpan dalam ${MAIL_FILE} (${((+P.get('maildb_bytes') || 0) / 1048576).toFixed(2)} MB)`; };
   const mic = g('#s_mic'); if (mic) mic.onclick = () => N.requestMic();
   const ov = g('#s_overlay'); if (ov) ov.onclick = () => N.openOverlaySettings();
   g('#s_assist').onclick = () => N && N.openAssistantSettings();
