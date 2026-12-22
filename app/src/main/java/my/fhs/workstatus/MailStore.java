@@ -27,11 +27,17 @@ public final class MailStore {
     private MailStore() {}
 
     private static final int MAX = 3000;
+    /**
+     * Kumpulan lalai. "rules" = kata kunci & domain (dipisah koma):
+     *   kata biasa  -> dicari dalam SUBJEK (skor 3) dan petikan kandungan (skor 1)
+     *   @domain     -> domain pengirim (skor 2), cth. @water.gov.my padan juga pengirim di subdomain
+     * Kumpulan terakhir = sandaran (lain-lain).
+     */
     public static final String DEFAULT_GROUPS = "[" +
-            "{\"name\":\"KPM\",\"hint\":\"Kementerian Pendidikan Malaysia, moe.gov.my, moe-dl, sekolah, PPD, JPN, SLA aduan sekolah\"}," +
-            "{\"name\":\"JPS-IFOS 2\",\"hint\":\"Jabatan Pengairan dan Saliran, water.gov.my, JPS, IFOS 2.0, PRABN, ramalan banjir, PDSA, DRC\"}," +
-            "{\"name\":\"FHSB.COM.MY\",\"hint\":\"emel dari domain fhsb.com.my / Faradisse High Sdn Bhd termasuk dari Shinjuru (rakan sekerja, PMO, pengurusan)\"}," +
-            "{\"name\":\"Lain-lain\",\"hint\":\"semua emel lain: vendor, sebut harga, newsletter, notifikasi sistem\"}]";
+            "{\"name\":\"KPM\",\"rules\":\"sekolah, toner, printer, projector, projektor, notebook, @moe.gov.my\",\"hint\":\"Kementerian Pendidikan Malaysia: sekolah, PPD, JPN, aduan peralatan ICT sekolah\"}," +
+            "{\"name\":\"JPS-IFOS 2\",\"rules\":\"ifos, ifos2, jps, @water.gov.my\",\"hint\":\"Jabatan Pengairan dan Saliran, projek IFOS 2.0, PRABN, ramalan banjir\"}," +
+            "{\"name\":\"FHSB.COM.MY\",\"rules\":\"@fhsb.com.my, shinjuru\",\"hint\":\"emel dalaman Faradisse High Sdn Bhd termasuk dari Shinjuru\"}," +
+            "{\"name\":\"Lain-lain\",\"rules\":\"\",\"hint\":\"semua emel lain: vendor, sebut harga, newsletter, notifikasi sistem\"}]";
 
     private static File listFile(Context c) {
         return new File(c.getFilesDir(), "inbox.json");
@@ -113,7 +119,9 @@ public final class MailStore {
             String flat = text.replaceAll("\\s+", " ").trim();
             e.put("snippet", flat.length() > 220 ? flat.substring(0, 220) + "…" : flat);
             e.put("read", seen);
-            e.put("group", "");
+            String rg = ruleGroup(e, groups(c), null);
+            e.put("group", rg == null ? "" : rg);
+            if (rg != null) e.put("groupBy", "rule");
             e.put("ics", m.calendar.length() > 0);
             JSONArray att = new JSONArray();
             for (String[] a0 : m.attachments) att.put(a0[0] + "|" + a0[1] + "|" + a0[2]);
@@ -165,15 +173,29 @@ public final class MailStore {
     }
 
     public static JSONArray groups(Context c) {
+        JSONArray def;
+        try { def = new JSONArray(DEFAULT_GROUPS); } catch (Exception e) { def = new JSONArray(); }
         try {
             JSONArray g = new JSONArray(Prefs.get(c, "mail_groups", DEFAULT_GROUPS));
-            return g.length() == 0 ? new JSONArray(DEFAULT_GROUPS) : g;
+            if (g.length() == 0) return def;
+            // kumpulan yang disimpan sebelum ada "rules": guna peraturan lalai mengikut nama
+            for (int i = 0; i < g.length(); i++) {
+                JSONObject x = g.getJSONObject(i);
+                if (x.has("rules")) continue;
+                for (int j = 0; j < def.length(); j++) {
+                    JSONObject d = def.getJSONObject(j);
+                    String a = x.optString("name").replaceAll("[^A-Za-z0-9]", "").toLowerCase(Locale.ROOT);
+                    String b = d.optString("name").replaceAll("[^A-Za-z0-9]", "").toLowerCase(Locale.ROOT);
+                    if (a.equals(b) || (a.startsWith("fhsb") && b.startsWith("fhsb"))) x.put("rules", d.optString("rules"));
+                }
+            }
+            return g;
         } catch (Exception e) {
-            try { return new JSONArray(DEFAULT_GROUPS); } catch (Exception x) { return new JSONArray(); }
+            return def;
         }
     }
 
-    /** Kelaskan emel ke kumpulan menggunakan Claude (berkumpulan, 25 emel setiap panggilan). all=true: kelas semula semua. */
+    /** Kelaskan emel: (1) peraturan kata kunci/domain, (2) Claude untuk yang tidak padan, (3) kumpulan terakhir. all=true: kelas semula semua. */
     public static int classify(Context c, boolean all) {
         JSONArray groups = groups(c);
         String last = groups.optJSONObject(groups.length() - 1) != null ? groups.optJSONObject(groups.length() - 1).optString("name") : "Lain-lain";
@@ -181,22 +203,35 @@ public final class MailStore {
         List<JSONObject> todo = new ArrayList<>();
         for (int i = 0; i < a.length(); i++) {
             JSONObject e = a.optJSONObject(i);
-            if (e != null && (all || e.optString("group").isEmpty()) && !e.optBoolean("manualGroup")) todo.add(e);
+            if (e == null || e.optBoolean("manualGroup")) continue;
+            if (all || e.optString("group").isEmpty() || "ai-pending".equals(e.optString("groupBy"))) todo.add(e);
         }
         if (todo.isEmpty()) return 0;
         int done = 0;
+        List<JSONObject> rest = new ArrayList<>();
+        for (JSONObject e : todo) {
+            String g = ruleGroup(e, groups, null);
+            if (g != null) {
+                set(e, "group", g);
+                set(e, "groupBy", "rule");
+                done++;
+            } else rest.add(e);
+        }
         StringBuilder gdesc = new StringBuilder();
         for (int i = 0; i < groups.length(); i++) {
             JSONObject g = groups.optJSONObject(i);
-            gdesc.append("- ").append(g.optString("name")).append(": ").append(g.optString("hint")).append('\n');
+            gdesc.append("- ").append(g.optString("name")).append(": ").append(g.optString("hint"));
+            if (!g.optString("rules").isEmpty()) gdesc.append(" (kata kunci/domain: ").append(g.optString("rules")).append(")");
+            gdesc.append('\n');
         }
-        for (int s = 0; s < todo.size(); s += 25) {
-            List<JSONObject> batch = todo.subList(s, Math.min(todo.size(), s + 25));
+        for (int st = 0; st < rest.size(); st += 25) {
+            List<JSONObject> batch = rest.subList(st, Math.min(rest.size(), st + 25));
             JSONObject result = null;
             if (ClaudeClient.configured(c)) {
                 try {
-                    StringBuilder u = new StringBuilder("Kelaskan setiap emel ke SATU kumpulan berikut (guna nama tepat):\n")
-                            .append(gdesc).append("\nBalas HANYA JSON: {\"<id>\": \"<nama kumpulan>\", ...}\n\nEMEL:\n");
+                    StringBuilder u = new StringBuilder("Kelaskan setiap emel ke SATU kumpulan berikut (guna nama tepat). ")
+                            .append("Semak kata kunci dalam subjek & kandungan serta domain pengirim. Jika tiada yang sesuai, guna \"")
+                            .append(last).append("\".\n").append(gdesc).append("\nBalas HANYA JSON: {\"<id>\": \"<nama kumpulan>\", ...}\n\nEMEL:\n");
                     for (JSONObject e : batch) {
                         u.append("id=").append(e.optString("id")).append(" | Daripada: ").append(e.optString("from"))
                                 .append(" | Subjek: ").append(e.optString("subject"))
@@ -209,26 +244,63 @@ public final class MailStore {
             }
             for (JSONObject e : batch) {
                 String g = result != null ? result.optString(e.optString("id"), "") : "";
-                if (g.isEmpty()) g = ruleGroup(e, groups, last);
-                update(c, e.optString("id"), "group", g);
+                boolean valid = false;
+                for (int i = 0; i < groups.length(); i++) if (groups.optJSONObject(i).optString("name").equals(g)) valid = true;
+                set(e, "group", valid ? g : last);
+                set(e, "groupBy", valid ? "ai" : (ClaudeClient.configured(c) ? "default" : "ai-pending"));
                 done++;
             }
+        }
+        // tulis sekali (lebih pantas untuk ratusan emel)
+        synchronized (MailStore.class) {
+            JSONArray cur = list(c);
+            for (int i = 0; i < cur.length(); i++) {
+                JSONObject ce = cur.optJSONObject(i);
+                for (JSONObject e : todo) {
+                    if (ce != null && ce.optString("id").equals(e.optString("id")) && !ce.optBoolean("manualGroup")) {
+                        try { ce.put("group", e.optString("group")); ce.put("groupBy", e.optString("groupBy")); } catch (Exception ignored) { }
+                    }
+                }
+            }
+            write(c, cur);
         }
         return done;
     }
 
-    /** Sandaran tanpa Claude: padanan kata kunci petunjuk kumpulan. */
+    private static void set(JSONObject o, String k, Object v) {
+        try { o.put(k, v); } catch (Exception ignored) { }
+    }
+
+    private static boolean hasWord(String hay, String w) {
+        if (w.isEmpty()) return false;
+        // padan di awal perkataan: "ifos" padan "IFOS 2.0" & "ifos2"; "jps" tidak padan "mjpsx"
+        return Pattern.compile("(?<![a-z0-9])" + Pattern.quote(w), Pattern.CASE_INSENSITIVE).matcher(hay).find();
+    }
+
+    /** Skor peraturan: subjek 3, domain pengirim 2, petikan kandungan 1. Pulangkan kumpulan terbaik atau fallback. */
     static String ruleGroup(JSONObject e, JSONArray groups, String fallback) {
-        String hay = (e.optString("from") + " " + e.optString("subject") + " " + e.optString("snippet")).toLowerCase(Locale.ROOT);
+        String subj = e.optString("subject"), snip = e.optString("snippet");
+        String dom = (e.optString("fromEmail") + " " + e.optString("replyTo")).toLowerCase(Locale.ROOT);
+        String best = null;
+        int bestScore = 0;
         for (int i = 0; i < groups.length(); i++) {
             JSONObject g = groups.optJSONObject(i);
-            // token kuat: domain (ada titik) atau akronim huruf besar (KPM, JPS, IFOS, PRABN)
-            for (String w : (g.optString("name") + " " + g.optString("hint")).split("[,/\\s()]+")) {
-                String t = w.trim();
-                boolean strong = t.contains(".") || (t.length() >= 3 && t.equals(t.toUpperCase(Locale.ROOT)) && t.matches(".*[A-Z].*"));
-                if (strong && hay.contains(t.toLowerCase(Locale.ROOT))) return g.optString("name");
+            if (g == null) continue;
+            int score = 0;
+            for (String raw : g.optString("rules").split("[,;\\n]+")) {
+                String t = raw.trim().toLowerCase(Locale.ROOT);
+                if (t.isEmpty()) continue;
+                if (t.startsWith("@")) {
+                    String d = t.substring(1);
+                    if (dom.contains("@" + d) || dom.contains("." + d)) score += 2;
+                } else {
+                    if (hasWord(subj, t)) score += 3;
+                    else if (hasWord(snip, t)) score += 1;
+                    else if (hasWord(e.optString("fromName") + " " + e.optString("from"), t)) score += 2;
+                }
             }
+            if (score > bestScore) { bestScore = score; best = g.optString("name"); }
         }
-        return fallback;
+        return best != null ? best : fallback;
     }
 }

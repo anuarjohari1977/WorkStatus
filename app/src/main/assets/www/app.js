@@ -1477,6 +1477,11 @@ function init() {
   setTimeout(() => { if (calOn()) syncCalendar(); }, 3000);
   setTimeout(() => checkUpdate(false), 5000);
   setTimeout(() => { if (P.get('imap_host')) syncMailBox(); }, 8000);
+  // v5.3: kelaskan semula semua emel dengan peraturan kata kunci & domain
+  if (N && P.get('mig_rules1') !== '1' && N.mailClassify) {
+    P.set('mig_rules1', '1');
+    setTimeout(async () => { const r = await nAsync('mailClassify', true); if (r.ok && r.count) { toast(`🏷 ${r.count} emel dikelaskan semula ikut kata kunci & domain`, 4000); loadMails(); if (TAB === 'emel') render(); syncMailBox(); } }, 3000);
+  }
   // v5.2: imbas semua folder emel masuk (bukan INBOX sahaja) + rekod lampiran
   if (N && P.get('mig_allfolders') !== '1') {
     P.set('mig_allfolders', '1');

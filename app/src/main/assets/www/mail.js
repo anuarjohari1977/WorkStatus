@@ -373,7 +373,7 @@ async function doSyncMailBox() {
 function mailSettingsHtml() {
   const v = k => esc(P.get(k));
   let groups = []; try { groups = N && N.mailGroups ? JSON.parse(N.mailGroups()) : JSON.parse(P.get('mail_groups') || '[]'); } catch (e) { }
-  const gtxt = groups.map(g => `${g.name}: ${g.hint || ''}`).join('\n');
+  const gtxt = groups.map(g => `${g.name}: ${g.rules || ''}${g.hint ? ' | ' + g.hint : ''}`).join('\n');
   const mic = !N || N.micPermission(), ov = !N || N.canOverlay();
   return `
     <h3>EMEL KELUAR (SMTP) & TANDATANGAN</h3>
@@ -387,7 +387,10 @@ function mailSettingsHtml() {
     <div class="note">Emel dihantar dari akaun IMAP di atas (${esc(P.get('imap_user') || '—')}) dan salinan disimpan dalam folder <b>Sent</b>. Emel hanya dihantar apabila anda tekan <b>SEND EMAIL</b> atau sebut "SEND EMAIL" (dengan kiraan 5 saat untuk batal).</div>
 
     <h3>KUMPULAN EMEL (CLAUDE)</h3>
-    <div class="fld"><label>Satu kumpulan setiap baris — "Nama: petunjuk untuk Claude". Baris terakhir = kumpulan lain-lain.</label>
+    <div class="note">Format setiap baris: <b>Nama: kata kunci, kata kunci, @domain | petunjuk untuk Claude</b><br>
+      • kata kunci dicari dalam <b>subjek</b> (paling kuat) & kandungan · <b>@domain</b> = domain pengirim (cth. @water.gov.my, @moe.gov.my)<br>
+      • Peraturan disemak dahulu; Claude hanya mengelaskan emel yang tidak padan mana-mana peraturan · baris terakhir = Lain-lain</div>
+    <div class="fld"><label>Kumpulan & peraturan</label>
       <textarea id="s_mgroups" style="min-height:120px;font-family:var(--mono);font-size:13px">${esc(gtxt)}</textarea></div>
     <div class="actions"><button class="btn" id="s_mregroup">Simpan & kelaskan semula semua emel</button></div>
 
@@ -419,7 +422,11 @@ function bindMailSettings(sh) {
     P.set('mailbox_url', g('#s_mbox').value.trim()); P.set('mailbox_pass', g('#s_mboxp').value);
     P.set('voice_lang', g('#s_vlang').value); P.set('wake_phrase', g('#s_wphrase').value.trim() || 'status kerja');
     const lines = g('#s_mgroups').value.split('\n').map(l => l.trim()).filter(Boolean);
-    if (lines.length) P.set('mail_groups', JSON.stringify(lines.map(l => { const i = l.indexOf(':'); return i > 0 ? { name: l.slice(0, i).trim(), hint: l.slice(i + 1).trim() } : { name: l, hint: '' }; })));
+    if (lines.length) P.set('mail_groups', JSON.stringify(lines.map(l => {
+      const i = l.indexOf(':'); if (i <= 0) return { name: l, rules: '', hint: '' };
+      const rest = l.slice(i + 1), j = rest.indexOf('|');
+      return { name: l.slice(0, i).trim(), rules: (j >= 0 ? rest.slice(0, j) : rest).trim(), hint: j >= 0 ? rest.slice(j + 1).trim() : '' };
+    })));
   };
   g('#s_mregroup').onclick = async () => { save(); toast('Claude sedang mengelaskan semula…'); const r = await nAsync('mailClassify', true); toast(r.ok ? `${r.count} emel dikelaskan semula` : 'Gagal'); syncMailBox(); };
   g('#s_mboxsync').onclick = async () => { save(); const st = g('#s_mboxst'); st.className = ''; st.textContent = 'Menyegerak…'; await doSyncMailBox(); const e = P.get('mailbox_err'); st.className = e ? 'status-err' : 'status-ok'; st.textContent = e || 'OK — disimpan dalam ' + MAIL_FILE; };
