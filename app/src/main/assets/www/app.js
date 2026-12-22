@@ -415,6 +415,7 @@ async function scanEmail(manual) {
   scanning = false;
   absorbPending();
   if (!r.ok) { if (manual) toast('Imbas emel gagal: ' + r.error, 4500); return r; }
+  loadMails(); if (TAB === 'emel') render(); syncMailBox();
   if (manual) toast(`Imbas: ${r.scanned} emel · ${r.invites || 0} jemputan kalendar · ${r.found} mesyuarat${r.warning ? ' — ' + r.warning : ''}`, 5000);
   render();
   return r;
@@ -442,12 +443,12 @@ function updateWidget() {
 
 /* ================= RENDER ================= */
 let TAB = 'dashboard', FILTER = 'all', QUERY = '', CALM = null, CALSEL = null, DONEBY = 'proj', ARANGE = 30;
-const SUB = { dashboard: 'DASHBOARD', analisis: 'ANALISIS', projek: 'PROJEK', kalendar: 'KALENDAR', siap: 'TELAH SELESAI' };
+const SUB = { dashboard: 'DASHBOARD', analisis: 'ANALISIS', projek: 'PROJEK', emel: 'EMEL', kalendar: 'KALENDAR', siap: 'TELAH SELESAI' };
 function render() {
   $('#subtitle').textContent = '// ' + SUB[TAB];
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === TAB));
   const v = $('#view');
-  v.innerHTML = ({ dashboard: vDashboard, analisis: vAnalisis, projek: vProjek, kalendar: vKalendar, siap: vSiap }[TAB])();
+  v.innerHTML = ({ dashboard: vDashboard, analisis: vAnalisis, projek: vProjek, emel: vEmel, kalendar: vKalendar, siap: vSiap }[TAB])();
   bindView();
 }
 function donut(parts, size = 150, stroke = 22) {
@@ -824,6 +825,7 @@ function bindView() {
   v.querySelectorAll('[data-cal]').forEach(b => b.onclick = () => { const k = +b.dataset.cal; if (!k) { const n = new Date(); CALM = new Date(n.getFullYear(), n.getMonth(), 1); CALSEL = T0(); } else CALM = new Date(CALM.getFullYear(), CALM.getMonth() + k, 1); render(); });
   const q = $('#q'); if (q) q.oninput = () => { QUERY = q.value; const pos = q.selectionStart; render(); const nq = $('#q'); nq.focus(); nq.setSelectionRange(pos, pos); };
   const ai = $('#aiBtn'); if (ai) ai.onclick = aiReport;
+  if (TAB === 'emel') bindEmel();
   const oc = $('#openAndroidCal'); if (oc) oc.onclick = () => nCall('openCalendarApp');
   const sc = $('#syncAndroidCal'); if (sc) sc.onclick = () => syncCalendar(true);
   const su = $('#setupAndroidCal'); if (su) su.onclick = () => enableCalendar();
@@ -1252,8 +1254,9 @@ function openAddMenu() {
     <button class="btn" data-a="task">✚ Task baru<small>Tugasan projek (kiri dalam tab Projek)</small></button>
     <button class="btn" data-a="mtg" style="border-color:var(--amber)">◷ Mesyuarat baru<small>Peringatan popup 1 hari & 5 jam sebelum</small></button>
     <button class="btn" data-a="paste" style="border-color:var(--violet)">📧 Tampal emel → Claude<small>Ekstrak tarikh & masa mesyuarat secara automatik</small></button>
+    <button class="btn" data-a="mail" style="border-color:var(--cyan)">✉ Emel baru<small>Tulis sendiri atau minta Claude tulis (boleh guna suara)</small></button>
     <button class="btn" data-a="scan">⟳ Imbas peti masuk sekarang<small>IMAP + Claude API (lihat Tetapan)</small></button></div>`, (sh, close) => {
-    sh.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { close(); ({ task: () => openTaskEditor(), mtg: () => openMeetingEditor(), paste: () => openPasteEmail(''), scan: () => scanEmail(true) })[b.dataset.a](); });
+    sh.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { close(); ({ task: () => openTaskEditor(), mtg: () => openMeetingEditor(), paste: () => openPasteEmail(''), mail: () => openComposer(null, 'new'), scan: () => scanEmail(true) })[b.dataset.a](); });
   });
 }
 function openShare() {
@@ -1307,6 +1310,8 @@ function openSettings() {
     <div class="actions"><button class="btn" id="s_iscan">Simpan & imbas sekarang</button><button class="btn ghost" id="s_irescan">Imbas semula semua (jemputan lama)</button></div>
     <div class="${scanErr ? 'status-err' : 'status-ok'}" id="s_ist">${scanErr ? esc(scanErr) : lastScan ? 'Imbasan terakhir ' + dmy(iso(new Date(lastScan))) + ' ' + hm(lastScan) : ''}</div>
 
+    ${mailSettingsHtml()}
+
     <h3>KALENDAR ANDROID</h3>
     <div class="note">Papar mesyuarat & task Status Kerja dalam app Kalendar telefon/tablet (Xiaomi Calendar, Google Calendar dll). Dikemas kini automatik setiap kali ada perubahan, termasuk pindaan & pembatalan dari emel. Ketik acara dalam kalendar untuk buka rekod dalam app ini.</div>
     <label class="toggle"><input type="checkbox" id="s_calon" ${P.get('cal_on') === '1' && N && N.calendarPermission() ? 'checked' : ''}> Papar dalam Kalendar Android</label>
@@ -1355,7 +1360,8 @@ function openSettings() {
       const ex = sh.querySelector('#s_exact'); if (ex) ex.onclick = () => nCall('openExactAlarmSettings');
       sh.querySelector('#s_tpop').onclick = () => { close(); showReminder({ key: 'test|' + Date.now(), id: '', kind: '1D', title: 'Contoh: Mesyuarat Penyelarasan Projek', location: 'Bilik Mesyuarat Utama', at: Date.now() + 864e5 }); };
       sh.querySelector('#s_tnat').onclick = () => { if (N) { N.testReminder(); toast('Notifikasi ujian dihantar'); } };
-      sh.querySelector('#s_save').onclick = () => { saveAll(); saveCal(); close(); toast('Tetapan disimpan'); sync(); };
+      const saveMail = bindMailSettings(sh);
+      sh.querySelector('#s_save').onclick = () => { saveAll(); saveCal(); saveMail(); close(); toast('Tetapan disimpan'); sync(); };
       const saveCal = () => {
         const tgt = sh.querySelector('#s_caltgt').value, oldT = P.get('cal_target') || 'local';
         P.set('cal_tasks', sh.querySelector('#s_caltasks').checked ? '1' : '0');
@@ -1451,6 +1457,7 @@ window.__onResume = () => {
 window.__onIntent = () => {
   if (!N) return;
   const sh = N.consumeShared(); if (sh) openPasteEmail(sh, !!P.get('claude_key'));
+  consumePendingVoice();
   const lm = N.consumeLaunch(); if (lm) { const m = DB.find(x => x.id === lm && !x.deleted); if (m) { TAB = m.type === 'meeting' || !isDone(m) ? 'projek' : 'siap'; render(); m.type === 'meeting' ? openMeetingEditor(m) : openTaskEditor(m); } }
 };
 function init() {
@@ -1459,6 +1466,7 @@ function init() {
   $('#btnSync').onclick = () => { sync(true); if (N && P.get('imap_host')) scanEmail(false); };
   $('#btnShare').onclick = openShare;
   $('#btnSettings').onclick = openSettings;
+  $('#btnMic').onclick = () => startVoice(null);
   $('#fab').onclick = openAddMenu;
   const ls = +P.get('last_sync'); if (ls) setSyncLine(P.get('last_sync_err') ? 'err' : '', P.get('last_sync_err') ? '☁ Sync gagal: ' + P.get('last_sync_err') : `☁ Sync OK ${hm(ls)}`);
   absorbPending();
@@ -1466,6 +1474,7 @@ function init() {
   scheduleNative();
   setTimeout(() => { if (calOn()) syncCalendar(); }, 3000);
   setTimeout(() => checkUpdate(false), 5000);
+  setTimeout(() => { if (P.get('imap_host')) syncMailBox(); }, 8000);
   window.__onIntent();
   sync();
   setTimeout(maybeAutoScan, 4000);

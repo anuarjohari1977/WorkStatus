@@ -104,6 +104,7 @@ public class MainActivity extends Activity {
         }
         EmailJobService.schedule(this);
         UpdateJobService.schedule(this);
+        WakeService.startIfEnabled(this);
     }
 
     private void handleIntent(Intent i) {
@@ -117,6 +118,12 @@ public class MainActivity extends Activity {
         if ("android.provider.calendar.action.HANDLE_CUSTOM_EVENT".equals(i.getAction())) {
             String u = i.getStringExtra("customAppUri");
             if (u != null && u.startsWith("statuskerja://item/")) bridge.launchMeeting = u.substring("statuskerja://item/".length());
+        }
+        String act0 = i.getAction();
+        if ("android.intent.action.ASSIST".equals(act0) || "android.intent.action.VOICE_COMMAND".equals(act0)
+                || "my.fhs.workstatus.VOICE".equals(act0) || i.hasExtra("voice_cmd")) {
+            String vc = i.getStringExtra("voice_cmd");
+            bridge.pendingVoice = vc == null || vc.trim().isEmpty() ? "@listen" : vc.trim();
         }
         String mid = i.getStringExtra("open_meeting");
         if (mid != null) bridge.launchMeeting = mid;
@@ -134,11 +141,13 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
         super.onRequestPermissionsResult(req, perms, res);
         if (req == 12 && web != null) web.evaluateJavascript("window.__onCalPerm && window.__onCalPerm()", null);
+        if (req == VoiceInput.REQ_PERM && web != null) web.evaluateJavascript("window.__onMicPerm && window.__onMicPerm()", null);
     }
 
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == VoiceInput.REQ_INTENT) bridge.voice.onIntentResult(res, data);
         if (req == PICK_IMAGE && fileCb != null) {
             Uri[] out = null;
             if (res == RESULT_OK) {
@@ -155,6 +164,12 @@ public class MainActivity extends Activity {
             fileCb = null;
             cameraUri = null;
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (bridge != null) bridge.voice.destroy();
+        super.onDestroy();
     }
 
     @Override

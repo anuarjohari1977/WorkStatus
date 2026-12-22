@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Status Kerja</string>
+    <string name="sc_voice">Arahan suara</string>
+    <string name="sc_email">Emel</string>
     <string name="widget_desc">Ringkasan task &amp; mesyuarat</string>
 </resources>

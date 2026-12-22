@@ -15,7 +15,7 @@ public final class MimeUtil {
     private MimeUtil() {}
 
     public static final class Msg {
-        public String subject = "", from = "", to = "", cc = "", date = "", messageId = "";
+        public String subject = "", from = "", to = "", cc = "", date = "", messageId = "", replyTo = "", references = "", inReplyTo = "";
         /** Imej dalam emel: Content-ID -> data URI (untuk paparan emel asal) */
         public final Map<String, String> images = new LinkedHashMap<>();
         public int imageBytes = 0;
@@ -40,6 +40,9 @@ public final class MimeUtil {
         m.from = decodeWords(p.headers.getOrDefault("from", ""));
         m.to = decodeWords(p.headers.getOrDefault("to", ""));
         m.cc = decodeWords(p.headers.getOrDefault("cc", ""));
+        m.replyTo = decodeWords(p.headers.getOrDefault("reply-to", ""));
+        m.references = p.headers.getOrDefault("references", "").trim();
+        m.inReplyTo = p.headers.getOrDefault("in-reply-to", "").trim();
         m.date = p.headers.getOrDefault("date", "");
         m.messageId = p.headers.getOrDefault("message-id", "").trim();
         walk(p, m, 0);

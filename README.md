@@ -14,6 +14,14 @@ Tiada kebergantungan pihak ketiga (hanya Android SDK).
 4. **Dashboard & Projek dibahagi dua** — kiri: tugasan; kanan: mesyuarat.
 5. **Tab Analisis** — KPI, aliran mingguan + ramalan, status, projek, beban lead, insights, laporan AI.
 
+## Perubahan v5.0
+- **Tab Emel**: peti masuk dikumpul oleh Claude (KPM, JPS-IFOS 2, FHSB.COM.MY, Lain-lain — boleh diubah).
+- **Balas / emel baru**: taip sendiri atau beri arahan (taip/suara) dan Claude menulis draf; hantar melalui SMTP akaun sendiri, salinan ke folder Sent.
+- **Banner FHSB** di footer setiap emel yang dihantar.
+- **Arahan suara**: EMAIL, MEETING, REPLY EMAIL …, SEND EMAIL (hanya frasa tepat ini menghantar, dengan kiraan 5 saat).
+- Buka dengan suara: "Hey Google, buka Status Kerja", tekan lama butang kuasa (pembantu digital), atau Mod dengar (kata pemicu, eksperimen).
+- Data emel disimpan ke Box (statuskerja_emel.json + emel_<id>.html).
+
 ## Perubahan v4.2
 - **Kemas kini automatik**: app semak GitHub Releases setiap 6 jam (dan bila dibuka), muat turun APK dan pasang terus atas versi sedia ada — **tanpa uninstall**, data kekal.
 - CI: versionCode automatik (1000 + nombor binaan); binaan gagal jika kunci tetap tiada (elak APK yang memerlukan uninstall).

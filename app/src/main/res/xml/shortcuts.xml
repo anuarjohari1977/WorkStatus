@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="voice" android:enabled="true"
+        android:icon="@drawable/ic_notif" android:shortcutShortLabel="@string/sc_voice">
+        <intent android:action="my.fhs.workstatus.VOICE"
+            android:targetPackage="my.fhs.workstatus" android:targetClass="my.fhs.workstatus.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="email" android:enabled="true"
+        android:icon="@drawable/ic_notif" android:shortcutShortLabel="@string/sc_email">
+        <intent android:action="my.fhs.workstatus.VOICE"
+            android:targetPackage="my.fhs.workstatus" android:targetClass="my.fhs.workstatus.MainActivity">
+            <extra android:name="voice_cmd" android:value="email" />
+        </intent>
+    </shortcut>
+</shortcuts>

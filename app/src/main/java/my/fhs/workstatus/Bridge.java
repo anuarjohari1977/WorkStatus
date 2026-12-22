@@ -21,10 +21,13 @@ public class Bridge {
     private final WebView web;
     volatile String sharedText;
     volatile String launchMeeting;
+    volatile String pendingVoice;
+    final VoiceInput voice;
 
     Bridge(Activity a, WebView w) {
         act = a;
         web = w;
+        voice = new VoiceInput(a, w);
     }
 
     private void cb(int id, JSONObject r) {
@@ -309,6 +312,110 @@ public class Bridge {
                 }
             });
             pv.loadDataWithBaseURL("file:///android_asset/www/", html, "text/html", "utf-8", null);
+        });
+    }
+
+    // ---------- Emel (tab Emel) ----------
+    @JavascriptInterface
+    public String mailList() {
+        return MailStore.list(act).toString();
+    }
+
+    @JavascriptInterface
+    public String mailGet(String id) {
+        return MailStore.get(act, id).toString();
+    }
+
+    @JavascriptInterface
+    public String mailGroups() {
+        return MailStore.groups(act).toString();
+    }
+
+    @JavascriptInterface
+    public void mailSet(String id, String field, String value) {
+        Object v = "true".equals(value) ? Boolean.TRUE : "false".equals(value) ? Boolean.FALSE : value;
+        MailStore.update(act, id, field, v);
+    }
+
+    @JavascriptInterface
+    public void mailClassify(int id, boolean all) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try {
+                r.put("ok", true);
+                r.put("count", MailStore.classify(act, all));
+            } catch (Exception e) { /* ok=false */ }
+            cb(id, r);
+        }).start();
+    }
+
+    @JavascriptInterface
+    public void sendEmail(int id, String json) {
+        new Thread(() -> {
+            try {
+                cb(id, SmtpSender.send(act, new JSONObject(json)));
+            } catch (Exception e) {
+                cb(id, err(e));
+            }
+        }).start();
+    }
+
+    // ---------- Suara ----------
+    @JavascriptInterface
+    public void voiceStart(String lang) {
+        voice.start(lang == null || lang.isEmpty() ? Prefs.get(act, "voice_lang", "ms-MY") : lang);
+    }
+
+    @JavascriptInterface
+    public void voiceStop() {
+        voice.stop();
+    }
+
+    @JavascriptInterface
+    public String consumeVoice() {
+        String s = pendingVoice;
+        pendingVoice = null;
+        return s == null ? "" : s;
+    }
+
+    @JavascriptInterface
+    public boolean micPermission() {
+        return act.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    @JavascriptInterface
+    public void requestMic() {
+        act.runOnUiThread(() -> act.requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, VoiceInput.REQ_PERM));
+    }
+
+    @JavascriptInterface
+    public void wakeSet(boolean on) {
+        Prefs.putNow(act, "wake_on", on ? "1" : "0");
+        act.runOnUiThread(() -> {
+            if (on) WakeService.startIfEnabled(act);
+            else WakeService.stop(act);
+        });
+    }
+
+    @JavascriptInterface
+    public boolean canOverlay() {
+        return Build.VERSION.SDK_INT < 29 || Settings.canDrawOverlays(act);
+    }
+
+    @JavascriptInterface
+    public void openOverlaySettings() {
+        Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + act.getPackageName()));
+        act.runOnUiThread(() -> {
+            try { act.startActivity(i); } catch (Exception ignored) { }
+        });
+    }
+
+    @JavascriptInterface
+    public void openAssistantSettings() {
+        act.runOnUiThread(() -> {
+            try { act.startActivity(new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)); } catch (Exception e) {
+                try { act.startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)); } catch (Exception ignored) { }
+            }
         });
     }
 

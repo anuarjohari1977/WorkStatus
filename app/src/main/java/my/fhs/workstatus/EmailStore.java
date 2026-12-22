@@ -28,7 +28,8 @@ public final class EmailStore {
 
     private static File file(Context c, String id, String kind) {
         String safe = String.valueOf(id).replaceAll("[^A-Za-z0-9_-]", "_");
-        return new File(dir(c), safe + "." + ("img".equals(kind) ? "img" : "html"));
+        String ext = "img".equals(kind) ? "img" : "txt".equals(kind) ? "txt" : "html";
+        return new File(dir(c), safe + "." + ext);
     }
 
     public static void save(Context c, String id, String kind, String content) {

@@ -57,7 +57,7 @@ public final class EmailScanner {
             String folder = Prefs.get(c, "imap_folder", "INBOX").trim();
             if (folder.isEmpty()) folder = "INBOX";
             int days = Math.max(1, Prefs.integer(c, "imap_days", 7));
-            int maxPerRun = 25;
+            int maxPerRun = 40;
 
             JSONArray seenArr = Prefs.arr(c, "imap_seen");
             Set<String> seen = new HashSet<>();
@@ -65,7 +65,7 @@ public final class EmailScanner {
 
             Imap imap = new Imap(host, port);
             JSONArray found = new JSONArray();
-            int scanned = 0, candidates = 0, invites = 0;
+            int scanned = 0, candidates = 0, invites = 0, newMails = 0;
             try {
                 imap.cmd("LOGIN " + q(user) + " " + q(pass));
                 Resp sel = imap.cmd("SELECT " + q(folder));
@@ -93,13 +93,18 @@ public final class EmailScanner {
                 }
                 for (String uid : todo) {
                     String key = folder + ":" + uidValidity + ":" + uid;
-                    Resp fr = imap.cmd("UID FETCH " + uid + " (BODY.PEEK[]<0.250000>)");
+                    Resp fr = imap.cmd("UID FETCH " + uid + " (FLAGS BODY.PEEK[]<0.250000>)");
                     scanned++;
                     String raw = fr.literals.isEmpty() ? "" : new String(fr.literals.get(0), StandardCharsets.ISO_8859_1);
                     MimeUtil.Msg msg = MimeUtil.parse(raw);
                     String ref = msg.messageId.isEmpty() ? key : msg.messageId;
-                    String preview = null; // salinan emel untuk paparan kanan skrin mesyuarat
+                    String preview = EmailStore.buildHtml(msg); // salinan emel (tab Emel & paparan mesyuarat)
                     seen.add(key);
+                    // peti masuk tab Emel (semua emel, bukan hanya mesyuarat)
+                    boolean isRead = false;
+                    for (String l : fr.lines) if (l.contains("\\Seen")) isRead = true;
+                    MailStore.add(c, key, folder, uid, isRead, msg, msg.text(), preview);
+                    newMails++;
 
                     // 1) Jemputan kalendar (.ics) — tepat, tidak perlu teka tarikh
                     List<IcsParser.Event> evs = IcsParser.parse(msg.calendar.toString());
@@ -171,6 +176,10 @@ public final class EmailScanner {
             Prefs.put(c, "imap_last_error", warn);
             res.put("ok", true);
             res.put("invites", invites);
+            res.put("mails", newMails);
+            if (newMails > 0) {
+                try { res.put("grouped", MailStore.classify(c, false)); } catch (Exception ignored) { }
+            }
             res.put("warning", warn);
             res.put("scanned", scanned);
             res.put("candidates", candidates);
@@ -185,6 +194,36 @@ public final class EmailScanner {
             } catch (Exception ignored) { }
         }
         return res;
+    }
+
+    /** Simpan emel yang dihantar ke folder Sent (cari folder \\Sent / "Sent" / "INBOX.Sent"). */
+    public static String appendToSent(Context c, String mime) throws Exception {
+        String host = Prefs.get(c, "imap_host", "").trim();
+        int port = Prefs.integer(c, "imap_port", 993);
+        Imap imap = new Imap(host, port);
+        try {
+            imap.cmd("LOGIN " + q(Prefs.get(c, "imap_user", "").trim()) + " " + q(Prefs.get(c, "imap_pass", "")));
+            String folder = Prefs.get(c, "imap_sent", "");
+            if (folder.isEmpty()) {
+                Resp lr = imap.cmd("LIST \"\" \"*\"");
+                String byName = null;
+                for (String l : lr.lines) {
+                    Matcher m = Pattern.compile("^\\* LIST \\(([^)]*)\\) (\"[^\"]*\"|NIL) (.+)$").matcher(l);
+                    if (!m.find()) continue;
+                    String name = m.group(3).trim();
+                    if (name.startsWith("\"") && name.endsWith("\"")) name = name.substring(1, name.length() - 1);
+                    if (m.group(1).toLowerCase(Locale.ROOT).contains("\\sent")) { folder = name; break; }
+                    if (byName == null && name.matches("(?i)(INBOX[./])?Sent( Items| Messages| Mail)?")) byName = name;
+                }
+                if (folder.isEmpty()) folder = byName != null ? byName : "Sent";
+                Prefs.put(c, "imap_sent", folder);
+            }
+            imap.append(folder, mime.getBytes(StandardCharsets.UTF_8));
+            try { imap.cmd("LOGOUT"); } catch (Exception ignored) { }
+            return folder;
+        } finally {
+            imap.close();
+        }
     }
 
     static void addPending(Context c, JSONArray found) throws Exception {
@@ -279,6 +318,26 @@ public final class EmailScanner {
                 off += r;
             }
             return buf;
+        }
+
+        /** APPEND dengan literal {n}: tunggu "+" sebelum hantar bait. */
+        void append(String folder, byte[] msg) throws IOException {
+            String t = "A" + (++tag);
+            out.write((t + " APPEND " + q(folder) + " (\\Seen) {" + msg.length + "}\r\n").getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            String l = readLine();
+            if (l == null || !l.startsWith("+")) throw new IOException("IMAP APPEND ditolak: " + l);
+            out.write(msg);
+            out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            while (true) {
+                l = readLine();
+                if (l == null) throw new IOException("Sambungan IMAP terputus");
+                if (l.startsWith(t + " ")) {
+                    if (l.substring(t.length() + 1).startsWith("OK")) return;
+                    throw new IOException("IMAP APPEND gagal: " + l);
+                }
+            }
         }
 
         void close() {

@@ -1,0 +1,433 @@
+/* Status Kerja — Tab EMEL, balasan (taip / suara + Claude), hantar SMTP dengan footer FHSB,
+ * arahan suara ("EMAIL", "MEETING", "REPLY EMAIL …", "SEND EMAIL") dan simpanan data emel ke Box.
+ * Dimuat SEBELUM app.js: hanya pengisytiharan fungsi & keadaan di sini; guna fungsi app.js semasa dipanggil.
+ */
+'use strict';
+
+let MAILS = [], MGROUP = 'Semua', MQUERY = '', MAIL_OPEN = null, COMPOSER = null, VOICE_TARGET = null, SEND_TIMER = null;
+const DEFAULT_MAILBOX = 'https://box.fhsbatwork.com.my/s/HiXY77DpDdANeke';
+const MAIL_FILE = 'statuskerja_emel.json';
+
+/* ---------- data ---------- */
+function loadMails() {
+  try {
+    if (N && N.mailList) MAILS = JSON.parse(N.mailList());
+    else MAILS = JSON.parse(localStorage.getItem('sk_mock_mails') || '[]');
+  } catch (e) { MAILS = []; }
+  MAILS.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+function mailGroups() {
+  try {
+    if (N && N.mailGroups) return JSON.parse(N.mailGroups()).map(g => g.name);
+  } catch (e) { }
+  try { const g = JSON.parse(P.get('mail_groups') || '[]'); if (g.length) return g.map(x => x.name); } catch (e) { }
+  return ['KPM', 'JPS-IFOS 2', 'FHSB.COM.MY', 'Lain-lain'];
+}
+function mailFull(id) {
+  if (N && N.mailGet) { try { return JSON.parse(N.mailGet(id)); } catch (e) { return {}; } }
+  const m = MAILS.find(x => x.id === id) || {};
+  return { ...m, html: localStorage.getItem('sk_mock_html_' + id) || '', text: m.snippet || '' };
+}
+function mailSet(id, field, value) {
+  const m = MAILS.find(x => x.id === id); if (m) m[field] = value;
+  if (N && N.mailSet) N.mailSet(id, field, typeof value === 'boolean' ? String(value) : String(value));
+  else localStorage.setItem('sk_mock_mails', JSON.stringify(MAILS));
+}
+const myEmail = () => (P.get('imap_user') || '').trim().toLowerCase();
+function sentList() { try { return JSON.parse(P.get('mail_sent') || '[]'); } catch (e) { return []; } }
+function mailWhen(ts) {
+  const d = new Date(ts || 0), t = new Date();
+  if (d.toDateString() === t.toDateString()) return hm(ts);
+  const y = new Date(t); y.setDate(t.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return 'Semalam';
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+}
+const GROUP_COLORS = ['#00E5FF', '#FFB020', '#FF2E88', '#22E39B', '#9B7BFF', '#5EA8FF', '#FF7A45'];
+function groupColor(g) { const i = mailGroups().indexOf(g); return i < 0 ? '#8FA3BF' : GROUP_COLORS[i % GROUP_COLORS.length]; }
+
+/* ---------- paparan tab EMEL ---------- */
+function vEmel() {
+  loadMails();
+  const groups = mailGroups();
+  const q = MQUERY.toLowerCase();
+  const inQ = m => !q || [m.from, m.subject, m.snippet, m.to].some(x => String(x || '').toLowerCase().includes(q));
+  const counts = {}; groups.forEach(g => counts[g] = { n: 0, u: 0 });
+  MAILS.forEach(m => { const g = m.group || groups[groups.length - 1]; if (!counts[g]) counts[g] = { n: 0, u: 0 }; counts[g].n++; if (!m.read) counts[g].u++; });
+  const list = MAILS.filter(m => (MGROUP === 'Semua' || (m.group || groups[groups.length - 1]) === MGROUP) && inQ(m));
+  const unread = MAILS.filter(m => !m.read).length;
+  const chip = (g, n, u) => `<button class="chip mchip ${MGROUP === g ? 'on' : ''}" data-mg="${esc(g)}" style="${g !== 'Semua' ? `--gc:${groupColor(g)}` : ''}">${esc(g)} <b>${n}</b>${u ? `<i>${u}</i>` : ''}</button>`;
+  const cfgOk = !!P.get('imap_host');
+  return `
+  <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+    <input id="mq" placeholder="Cari emel, pengirim, subjek…" value="${esc(MQUERY)}"></div>
+  <div class="chips">${chip('Semua', MAILS.length, unread)}${groups.map(g => chip(g, (counts[g] || {}).n || 0, (counts[g] || {}).u || 0)).join('')}</div>
+  <div class="mailbar"><button class="btn" id="mScan">⟳ Imbas emel</button><button class="btn ghost" id="mNew">✉ Tulis baru</button>
+    <button class="btn ghost" id="mRegroup">🏷 Kelaskan semula</button><span class="sp"></span><button class="btn ghost micbtn" id="mVoice">🎤 Arahan suara</button></div>
+  ${!cfgOk ? `<div class="note warn">Tetapan emel (IMAP) belum diisi. Buka ⚙ Tetapan → EMEL (IMAP).</div>` : ''}
+  <div class="mlist">${list.length ? list.map(m => `
+    <div class="mrow ${m.read ? '' : 'unread'}" data-mail="${esc(m.id)}">
+      <i class="mdot"></i>
+      <div class="mb">
+        <div class="mt1"><span class="mfrom">${esc(m.fromName || m.from)}</span><span class="mdate">${mailWhen(m.ts)}</span></div>
+        <div class="msub">${m.replied ? '<span class="mrep">↩</span>' : ''}${m.ics ? '<span class="mics">📅</span>' : ''}${esc(m.subject || '(tiada subjek)')}</div>
+        <div class="msnip">${esc(m.snippet || '')}</div>
+      </div>
+      <span class="mgrp" style="--gc:${groupColor(m.group)}">${esc(m.group || '…')}</span>
+    </div>`).join('') : `<div class="empty">${MAILS.length ? 'Tiada emel dalam kumpulan ini.' : 'Belum ada emel. Tekan ⟳ Imbas emel.'}</div>`}</div>
+  ${sentList().length ? `<div class="subhead" style="margin-top:20px">DIHANTAR DARI APP [${sentList().length}]</div>
+    <div class="mlist">${sentList().slice(0, 15).map(s => `<div class="mrow read sentrow"><i class="mdot"></i><div class="mb"><div class="mt1"><span class="mfrom">Kepada: ${esc(s.to)}</span><span class="mdate">${mailWhen(s.ts)}</span></div><div class="msub">${esc(s.subject)}</div><div class="msnip">${esc((s.body || '').slice(0, 160))}</div></div></div>`).join('')}</div>` : ''}`;
+}
+function bindEmel() {
+  const v = $('#view');
+  v.querySelectorAll('[data-mg]').forEach(b => b.onclick = () => { MGROUP = b.dataset.mg; render(); });
+  v.querySelectorAll('[data-mail]').forEach(r => r.onclick = () => openMail(r.dataset.mail));
+  const q = $('#mq'); if (q) q.oninput = () => { MQUERY = q.value; const pos = q.selectionStart; render(); const nq = $('#mq'); nq.focus(); nq.setSelectionRange(pos, pos); };
+  const s = $('#mScan'); if (s) s.onclick = async () => { s.disabled = true; s.textContent = 'Mengimbas…'; await scanEmail(true); loadMails(); render(); syncMailBox(); };
+  const n = $('#mNew'); if (n) n.onclick = () => openComposer(null, 'new');
+  const g = $('#mRegroup'); if (g) g.onclick = async () => { toast('Claude sedang mengelaskan semua emel…'); const r = await nAsync('mailClassify', true); toast(r.ok ? `${r.count} emel dikelaskan` : 'Gagal mengelaskan'); render(); syncMailBox(); };
+  const mv = $('#mVoice'); if (mv) mv.onclick = () => startVoice(null);
+}
+
+/* ---------- baca emel + balas ---------- */
+function openMail(id, mode) {
+  const m = mailFull(id); if (!m.id) return;
+  MAIL_OPEN = id;
+  if (!m.read) { mailSet(id, 'read', true); }
+  const groups = mailGroups();
+  openSheet('EMEL', `<div class="mgrid">
+    <div class="mleft">
+      <div class="mhead"><div class="msj">${esc(m.subject || '(tiada subjek)')}</div>
+        <div class="mmeta"><b>${esc(m.fromName || m.from)}</b> &lt;${esc(m.fromEmail || '')}&gt;<br>Kepada: ${esc(m.to || '')}${m.cc ? '<br>Sk: ' + esc(m.cc) : ''}<br>${esc(m.date || '')}</div>
+        <div class="mtools"><select id="mo_grp">${groups.map(g => `<option ${g === m.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
+          <button class="btn" id="mo_reply">↩ Balas</button><button class="btn ghost" id="mo_all">↩↩ Balas semua</button><button class="btn ghost" id="mo_fwd">↪ Majukan</button></div></div>
+      <div class="epbody mframe" id="mo_body"></div>
+    </div>
+    <div class="eprev" id="mo_comp"></div>
+  </div>`, (sh, close) => {
+    const body = sh.querySelector('#mo_body');
+    if (m.html) {
+      const fr = document.createElement('iframe');
+      fr.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
+      fr.className = 'pvframe'; fr.srcdoc = m.html;
+      fr.onload = () => { try { fr.style.height = Math.max(400, fr.contentDocument.documentElement.scrollHeight + 4) + 'px'; } catch (e) { } };
+      body.appendChild(fr);
+    } else body.innerHTML = `<pre class="mplain">${esc(m.text || m.snippet || '')}</pre>`;
+    sh.querySelector('#mo_grp').onchange = e => { mailSet(m.id, 'group', e.target.value); mailSet(m.id, 'manualGroup', true); toast('Dipindah ke ' + e.target.value); render(); syncMailBox(); };
+    const comp = sh.querySelector('#mo_comp');
+    sh.querySelector('#mo_reply').onclick = () => mountComposer(comp, m, 'reply');
+    sh.querySelector('#mo_all').onclick = () => mountComposer(comp, m, 'all');
+    sh.querySelector('#mo_fwd').onclick = () => mountComposer(comp, m, 'fwd');
+    mountComposer(comp, m, mode || 'reply');
+    const obs = new MutationObserver(() => { if (!document.body.contains(sh)) { MAIL_OPEN = null; COMPOSER = null; obs.disconnect(); render(); } });
+    obs.observe(document.getElementById('sheets'), { childList: true });
+  }, 'wide');
+}
+function openComposer(m, mode) {
+  openSheet(mode === 'new' ? 'EMEL BARU' : 'BALAS EMEL', `<div class="eprev solo" id="nc_comp"></div>`, (sh) => {
+    mountComposer(sh.querySelector('#nc_comp'), m, mode);
+    const obs = new MutationObserver(() => { if (!document.body.contains(sh)) { COMPOSER = null; obs.disconnect(); } });
+    obs.observe(document.getElementById('sheets'), { childList: true });
+  });
+}
+function addrList(s) { return String(s || '').split(/[,;]/).map(x => x.trim()).filter(Boolean); }
+function mountComposer(box, m, mode) {
+  const me = myEmail();
+  let to = '', cc = '', subject = '';
+  if (m && mode !== 'new') {
+    const sub = m.subject || '';
+    if (mode === 'fwd') { subject = /^fwd?:/i.test(sub) ? sub : 'Fwd: ' + sub; }
+    else {
+      subject = /^re:/i.test(sub) ? sub : 'Re: ' + sub;
+      to = m.replyTo || m.fromEmail || '';
+      if (mode === 'all') {
+        const others = addrList(m.to).concat(addrList(m.cc)).filter(a => !a.toLowerCase().includes(me) && !a.toLowerCase().includes(String(to).toLowerCase()));
+        cc = others.join(', ');
+      }
+    }
+  }
+  const title = mode === 'fwd' ? 'MAJUKAN' : mode === 'new' ? 'EMEL BARU' : mode === 'all' ? 'BALAS SEMUA' : 'BALAS';
+  box.innerHTML = `
+    <div class="ephead"><span class="updtab on">✉ ${title}</span><span class="sp"></span><button type="button" class="btn ghost micbtn" id="c_voicecmd" title="Arahan suara">🎤</button></div>
+    <div class="cpane">
+      <div class="fld"><label>Kepada</label><input id="c_to" value="${esc(to)}" placeholder="nama@contoh.com, …"></div>
+      <div class="fld"><label>Sk (CC)</label><input id="c_cc" value="${esc(cc)}"></div>
+      <div class="fld"><label>Subjek</label><input id="c_sub" value="${esc(subject)}"></div>
+      <div class="aibox">
+        <label>✨ Arahan untuk Claude <small>(taip atau tekan 🎤 dan sebut)</small></label>
+        <div class="airow"><textarea id="c_ins" placeholder="cth: Balas sahkan kehadiran pada 7 Disember, minta senarai peserta dihantar sebelum Jumaat"></textarea>
+          <button type="button" class="micround" id="c_insmic" title="Sebut arahan">🎤</button></div>
+        <button type="button" class="btn aiwrite" id="c_gen">✨ Claude tulis ${mode === 'new' ? 'emel' : 'balasan'}</button>
+      </div>
+      <div class="fld"><label>Kandungan emel <small>(boleh diedit)</small></label>
+        <div class="airow"><textarea id="c_body" class="cbody" placeholder="Tulis sendiri di sini, atau guna Claude di atas…"></textarea>
+          <button type="button" class="micround" id="c_bodymic" title="Dikte terus ke kandungan">🎤</button></div></div>
+      <label class="toggle"><input type="checkbox" id="c_footer" ${P.get('mail_footer') === '0' ? '' : 'checked'}> Sertakan banner FHSB di footer</label>
+      <img class="footprev" id="c_footimg" src="footer_fhsb.jpg" alt="Footer FHSB">
+      <div class="status-err" id="c_err"></div>
+      <div class="sendrow"><span class="hint">Hantar hanya bila anda tekan butang atau sebut <b>"SEND EMAIL"</b>.</span><button type="button" class="btn sendbtn" id="c_send">📤 SEND EMAIL</button></div>
+    </div>`;
+  const $c = s => box.querySelector(s);
+  $c('#c_footimg').style.display = $c('#c_footer').checked ? '' : 'none';
+  $c('#c_footer').onchange = e => { P.set('mail_footer', e.target.checked ? '1' : '0'); $c('#c_footimg').style.display = e.target.checked ? '' : 'none'; };
+  $c('#c_insmic').onclick = () => startVoice($c('#c_ins'), () => generate());
+  $c('#c_bodymic').onclick = () => startVoice($c('#c_body'));
+  $c('#c_voicecmd').onclick = () => startVoice(null);
+  const generate = async () => {
+    const ins = $c('#c_ins').value.trim();
+    if (!ins && mode === 'new') { $c('#c_err').textContent = 'Tulis atau sebut arahan untuk Claude dahulu.'; return; }
+    $c('#c_err').textContent = '';
+    const btn = $c('#c_gen'); btn.disabled = true; btn.textContent = '✨ Claude sedang menulis…';
+    const r = await nAsync('claude', composerSystem(), composerPrompt(m, mode, ins, $c('#c_to').value), 1400);
+    btn.disabled = false; btn.textContent = `✨ Claude tulis ${mode === 'new' ? 'emel' : 'balasan'}`;
+    if (!r.ok) { $c('#c_err').textContent = 'Claude: ' + r.error; return; }
+    let txt = r.text.trim();
+    const sm = /^SUBJEK:\s*(.+)\n+/i.exec(txt);
+    if (sm) { if (!$c('#c_sub').value.trim() || mode === 'new') $c('#c_sub').value = sm[1].trim(); txt = txt.slice(sm[0].length); }
+    $c('#c_body').value = txt.trim();
+    toast('Draf siap — semak & edit, kemudian SEND EMAIL');
+  };
+  $c('#c_gen').onclick = generate;
+  $c('#c_send').onclick = () => confirmSend();
+  COMPOSER = { box, m, mode, generate, $c };
+}
+function composerSystem() {
+  const name = P.get('mail_name') || '', title = P.get('mail_title') || '';
+  return `Anda menulis emel kerja bagi pihak ${name || 'pengguna'}${title ? ' (' + title + ')' : ''} di Faradisse High Sdn Bhd (FHSB). ` +
+    'Tulis dalam bahasa yang sama dengan emel asal (Bahasa Melayu formal atau English profesional) kecuali diarah lain. ' +
+    'Balas HANYA kandungan emel (teks biasa, tanpa markdown, tanpa subjek kecuali diminta), mula dengan sapaan sesuai, ' +
+    `akhiri dengan penutup dan tandatangan:\n${name || '[Nama]'}${title ? '\n' + title : ''}\nFaradisse High Sdn Bhd\n` +
+    'Jangan reka fakta, tarikh atau komitmen yang tidak diberi dalam arahan. Banner syarikat akan ditambah secara automatik — jangan tulis alamat/telefon syarikat.';
+}
+function composerPrompt(m, mode, ins, to) {
+  if (mode === 'new') return `Tulis EMEL BARU kepada: ${to || '(penerima)'}.\nBaris pertama: "SUBJEK: <subjek ringkas>", kemudian baris kosong, kemudian kandungan.\nARAHAN: ${ins}`;
+  const full = mailFull(m.id);
+  const txt = String(full.text || m.snippet || '').slice(0, 9000);
+  return `${mode === 'fwd' ? 'Tulis nota ringkas untuk MAJUKAN emel ini' : 'Tulis BALASAN kepada emel di bawah'}.\n` +
+    `ARAHAN SAYA: ${ins || '(tiada arahan khusus — balas dengan sopan dan sesuai berdasarkan kandungan)'}\n\n` +
+    `--- EMEL ASAL ---\nDaripada: ${m.from}\nKepada: ${m.to}\nTarikh: ${m.date}\nSubjek: ${m.subject}\n\n${txt}`;
+}
+function confirmSend(viaVoice) {
+  if (!COMPOSER) { toast('Tiada emel untuk dihantar'); return; }
+  const { $c } = COMPOSER;
+  const to = $c('#c_to').value.trim(), body = $c('#c_body').value.trim(), sub = $c('#c_sub').value.trim();
+  if (!to) { $c('#c_err').textContent = 'Isi penerima (Kepada).'; return; }
+  if (!body) { $c('#c_err').textContent = 'Kandungan emel kosong.'; return; }
+  const el = document.createElement('div'); el.className = 'popbg';
+  el.innerHTML = `<div class="popcard sendc"><div class="bellic">📤</div><h3>Hantar emel?</h3>
+    <div class="mt">${esc(sub || '(tiada subjek)')}</div><p>Kepada: ${esc(to)}${$c('#c_cc').value.trim() ? '<br>Sk: ' + esc($c('#c_cc').value.trim()) : ''}</p>
+    ${viaVoice ? '<div class="cd">Dihantar dalam <b id="cdn">5</b> saat…</div>' : ''}
+    <button class="go">Hantar sekarang</button><div class="sub2"><button data-a="no">Batal</button></div></div>`;
+  $('#popups').appendChild(el);
+  const go = () => { clearInterval(SEND_TIMER); el.remove(); doSend(); };
+  el.querySelector('.go').onclick = go;
+  el.querySelector('[data-a=no]').onclick = () => { clearInterval(SEND_TIMER); el.remove(); toast('Penghantaran dibatalkan'); };
+  if (viaVoice) { let n = 5; SEND_TIMER = setInterval(() => { n--; const c = el.querySelector('#cdn'); if (c) c.textContent = n; if (n <= 0) go(); }, 1000); }
+}
+async function doSend() {
+  const { $c, m, mode } = COMPOSER;
+  const btn = $c('#c_send'); btn.disabled = true; btn.textContent = 'Menghantar…';
+  const full = m ? mailFull(m.id) : {};
+  const payload = {
+    to: $c('#c_to').value, cc: $c('#c_cc').value, subject: $c('#c_sub').value, body: $c('#c_body').value,
+    inReplyTo: m && mode !== 'fwd' && mode !== 'new' ? (m.msgid || '') : '', references: m && mode !== 'new' ? (m.refs || m.msgid || '') : '',
+    quote: m && mode !== 'new' ? String(full.text || '').slice(0, 20000) : '',
+    quoteHeader: m && mode !== 'new' ? `${mode === 'fwd' ? '---------- Emel dimajukan ----------\nDaripada: ' + m.from + '\nTarikh: ' + m.date + '\nSubjek: ' + m.subject : 'Pada ' + (m.date || '') + ', ' + (m.fromName || m.from) + ' menulis:'}` : '',
+  };
+  const r = await nAsync('sendEmail', JSON.stringify(payload));
+  btn.disabled = false; btn.textContent = '📤 SEND EMAIL';
+  if (!r.ok) { $c('#c_err').textContent = 'Gagal hantar: ' + r.error; toast('Gagal hantar emel', 4000); return; }
+  const rec = { id: newId(), ts: Date.now(), to: payload.to, cc: payload.cc, subject: payload.subject, body: payload.body, replyTo: m ? m.id : '', mode };
+  P.set('mail_sent', JSON.stringify([rec, ...sentList()].slice(0, 300)));
+  if (m && mode !== 'new' && mode !== 'fwd') mailSet(m.id, 'replied', Date.now());
+  toast(`✅ Emel dihantar${r.savedTo ? ' · disimpan dalam ' + r.savedTo : ''}`, 4000);
+  const sheets = document.querySelectorAll('#sheets .sheetbg'); if (sheets.length) sheets[sheets.length - 1].remove();
+  COMPOSER = null; render(); syncMailBox();
+}
+
+/* ---------- suara ---------- */
+let VOICE_DONE = null;
+function voiceOverlay(show, text) {
+  let el = document.getElementById('voiceov');
+  if (!show) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div'); el.id = 'voiceov'; el.className = 'voiceov';
+    el.innerHTML = `<div class="vcard"><div class="vmic"><span></span>🎤</div><div class="vtxt" id="vtxt">Sedang mendengar…</div>
+      <div class="vhelp">${VOICE_TARGET ? 'Sebut teks anda' : 'Sebut: <b>EMAIL</b> · <b>MEETING</b> · <b>REPLY EMAIL</b> … · <b>SEND EMAIL</b>'}</div>
+      <button class="btn ghost" id="vstop">Berhenti</button></div>`;
+    document.body.appendChild(el);
+    el.querySelector('#vstop').onclick = () => { if (N) N.voiceStop(); voiceOverlay(false); };
+  }
+  if (text != null) el.querySelector('#vtxt').textContent = text;
+}
+function startVoice(target, done) {
+  VOICE_TARGET = target || null; VOICE_DONE = done || null;
+  if (!N || !N.voiceStart) { toast('Suara hanya pada peranti Android'); return; }
+  voiceOverlay(true, 'Sedang mendengar…');
+  N.voiceStart(P.get('voice_lang') || 'ms-MY');
+}
+window.__onMicPerm = () => { if (N.micPermission()) toast('Mikrofon dibenarkan — tekan 🎤 sekali lagi'); };
+window.__voice = (evt, data) => {
+  const el = document.getElementById('voiceov');
+  if (evt === 'rms') { if (el) el.querySelector('.vmic span').style.transform = `scale(${1 + Math.max(0, Math.min(10, +data)) / 8})`; return; }
+  if (evt === 'partial') { voiceOverlay(true, data); return; }
+  if (evt === 'error') { voiceOverlay(false); toast(data, 3500); return; }
+  if (evt === 'result') {
+    voiceOverlay(false);
+    const t = String(data || '').trim(); if (!t) return;
+    if (VOICE_TARGET) {
+      const f = VOICE_TARGET; f.value = (f.value ? f.value.replace(/\s*$/, ' ') : '') + t; f.dispatchEvent(new Event('input'));
+      VOICE_TARGET = null;
+      if (/^send (e-?mail|emel)$/i.test(t) && COMPOSER) { f.value = f.value.replace(/\s*send (e-?mail|emel)\s*$/i, ''); confirmSend(true); return; }
+      if (VOICE_DONE) { const d = VOICE_DONE; VOICE_DONE = null; d(); }
+      return;
+    }
+    handleVoiceCommand(t);
+  }
+};
+const vnorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+function handleVoiceCommand(raw) {
+  const t = vnorm(raw);
+  toast('🎤 ' + raw, 2500);
+  let m;
+  // REPLY EMAIL …  (balas emel …)
+  if ((m = /^(?:reply|replay|balas) (?:e ?mail|emel|e mel)\b ?(.*)$/.exec(t))) {
+    const ins = raw.replace(/^\s*(reply|replay|balas)\s+(e-?\s?mail|emel|e mel)\s*/i, '').trim();
+    if (!COMPOSER) {
+      loadMails();
+      const target = (MAIL_OPEN && MAILS.find(x => x.id === MAIL_OPEN)) || MAILS.find(x => !x.read && (MGROUP === 'Semua' || x.group === MGROUP)) || MAILS[0];
+      if (!target) { toast('Tiada emel untuk dibalas'); return; }
+      TAB = 'emel'; render(); openMail(target.id, 'reply');
+    }
+    if (COMPOSER) { COMPOSER.$c('#c_ins').value = ins; if (ins) COMPOSER.generate(); else startVoice(COMPOSER.$c('#c_ins'), () => COMPOSER && COMPOSER.generate()); }
+    return;
+  }
+  // SEND EMAIL — satu-satunya arahan suara yang menghantar
+  if (/^(?:send|sent|hantar) (?:e ?mail|emel|e mel)$/.test(t)) { if (COMPOSER) confirmSend(true); else toast('Tiada draf emel dibuka'); return; }
+  if (/\b(e ?mail|emel|e mel|inbox|peti masuk)\b/.test(t)) {
+    const g = mailGroups().find(x => t.includes(vnorm(x)));
+    MGROUP = g || 'Semua'; TAB = 'emel'; render(); window.scrollTo(0, 0); return;
+  }
+  if (/\b(meeting|mesyuarat|projek|project)\b/.test(t)) { TAB = 'projek'; render(); window.scrollTo(0, 0); return; }
+  if (/\b(dashboard|papan)\b/.test(t)) { TAB = 'dashboard'; render(); return; }
+  if (/\b(kalendar|calendar)\b/.test(t)) { TAB = 'kalendar'; render(); return; }
+  if (/\b(siap|selesai|done)\b/.test(t)) { TAB = 'siap'; render(); return; }
+  toast('Arahan tidak dikenali: "' + raw + '". Cuba: EMAIL, MEETING, REPLY EMAIL, SEND EMAIL', 4500);
+}
+function consumePendingVoice() {
+  if (!N || !N.consumeVoice) return;
+  const v = N.consumeVoice(); if (!v) return;
+  if (v === '@listen') setTimeout(() => startVoice(null), 400);
+  else setTimeout(() => handleVoiceCommand(v), 300);
+}
+
+/* ---------- simpan data emel ke Box (Nextcloud) ---------- */
+const mailboxCfg = () => ({ url: P.get('mailbox_url') || DEFAULT_MAILBOX, pass: P.get('mailbox_pass'), file: MAIL_FILE });
+let mailSyncing = false, mailSyncTimer = null;
+function syncMailBox() { clearTimeout(mailSyncTimer); mailSyncTimer = setTimeout(doSyncMailBox, 1500); }
+async function doSyncMailBox() {
+  if (!N || mailSyncing) return; mailSyncing = true;
+  try {
+    loadMails();
+    const c = mailboxCfg();
+    const rd = await cloudRead(c);
+    let remote = { mails: [], sent: [] };
+    if (rd.exists) { try { remote = JSON.parse(rd.body); } catch (e) { } }
+    // gabung maklumat kumpulan / balasan dari peranti lain
+    const rmap = {}; (remote.mails || []).forEach(x => rmap[x.id] = x);
+    for (const m of MAILS) {
+      const r = rmap[m.id]; if (!r) continue;
+      if (r.manualGroup && !m.manualGroup && r.group) { mailSet(m.id, 'group', r.group); mailSet(m.id, 'manualGroup', true); }
+      if (r.replied && !m.replied) mailSet(m.id, 'replied', r.replied);
+    }
+    const ids = new Set(MAILS.map(m => m.id));
+    const mails = MAILS.concat((remote.mails || []).filter(x => !ids.has(x.id))).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 1500);
+    const sids = new Set(sentList().map(s => s.id));
+    const sent = sentList().concat((remote.sent || []).filter(s => !sids.has(s.id))).sort((a, b) => b.ts - a.ts).slice(0, 1000);
+    P.set('mail_sent', JSON.stringify(sent.slice(0, 300)));
+    const out = JSON.stringify({ app: 'StatusKerja', updated: new Date().toISOString(), owner: myEmail(), groups: mailGroups(), mails, sent }, null, 1);
+    if (!rd.exists || out !== rd.body) await cloudWrite(c, rd, out);
+    // kandungan penuh setiap emel (HTML) — beberapa setiap kali
+    const key = P.get('cloud_target_' + c.url), t = targets(c).find(x => x.key === key);
+    if (t && !t.file) {
+      const done = new Set(JSON.parse(P.get('box_mail_up') || '[]'));
+      let n = 0;
+      for (const m of MAILS) {
+        if (done.has(m.id) || n >= 15) continue;
+        const full = mailFull(m.id); if (!full.html) { done.add(m.id); continue; }
+        const url = t.url.replace(/[^/]*$/, encodeURIComponent('emel_' + m.id.replace(/[^A-Za-z0-9_-]/g, '_') + '.html'));
+        const r = await nAsync('http', 'PUT', url, JSON.stringify(Object.assign(JSON.parse(hdr(t)), { 'Content-Type': 'text/html; charset=utf-8' })), full.html);
+        if (r.status >= 200 && r.status < 300) { done.add(m.id); n++; } else break;
+      }
+      P.set('box_mail_up', JSON.stringify([...done].slice(-3000)));
+    }
+    P.set('mailbox_last', String(Date.now())); P.set('mailbox_err', '');
+  } catch (e) {
+    P.set('mailbox_err', e.message);
+  } finally { mailSyncing = false; }
+}
+
+/* ---------- Tetapan: emel keluar, kumpulan, Box, suara ---------- */
+function mailSettingsHtml() {
+  const v = k => esc(P.get(k));
+  let groups = []; try { groups = N && N.mailGroups ? JSON.parse(N.mailGroups()) : JSON.parse(P.get('mail_groups') || '[]'); } catch (e) { }
+  const gtxt = groups.map(g => `${g.name}: ${g.hint || ''}`).join('\n');
+  const mic = !N || N.micPermission(), ov = !N || N.canOverlay();
+  return `
+    <h3>EMEL KELUAR (SMTP) & TANDATANGAN</h3>
+    <div class="g2"><div class="fld"><label>Nama penghantar</label><input id="s_mname" value="${v('mail_name')}" placeholder="Khairul Anuar Bin Md Johri"></div>
+      <div class="fld"><label>Jawatan (tandatangan)</label><input id="s_mtitle" value="${v('mail_title')}" placeholder="Project Manager"></div></div>
+    <div class="g3"><div class="fld"><label>Server SMTP</label><input id="s_shost" value="${v('smtp_host')}" placeholder="(sama seperti IMAP)"></div>
+      <div class="fld"><label>Port</label><select id="s_sport">${['465', '587'].map(p => `<option ${(P.get('smtp_port') || '465') === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+      <div class="fld"><label>Kata laluan SMTP</label><input id="s_spass" type="password" value="${v('smtp_pass')}" placeholder="(sama seperti IMAP)"></div></div>
+    <label class="toggle"><input type="checkbox" id="s_mfoot" ${P.get('mail_footer') === '0' ? '' : 'checked'}> Letak banner FHSB di footer setiap emel yang dihantar</label>
+    <img class="footprev" src="footer_fhsb.jpg" alt="Footer FHSB">
+    <div class="note">Emel dihantar dari akaun IMAP di atas (${esc(P.get('imap_user') || '—')}) dan salinan disimpan dalam folder <b>Sent</b>. Emel hanya dihantar apabila anda tekan <b>SEND EMAIL</b> atau sebut "SEND EMAIL" (dengan kiraan 5 saat untuk batal).</div>
+
+    <h3>KUMPULAN EMEL (CLAUDE)</h3>
+    <div class="fld"><label>Satu kumpulan setiap baris — "Nama: petunjuk untuk Claude". Baris terakhir = kumpulan lain-lain.</label>
+      <textarea id="s_mgroups" style="min-height:120px;font-family:var(--mono);font-size:13px">${esc(gtxt)}</textarea></div>
+    <div class="actions"><button class="btn" id="s_mregroup">Simpan & kelaskan semula semua emel</button></div>
+
+    <h3>DATA EMEL · BOX</h3>
+    <div class="fld"><label>Link share Box untuk data emel</label><input id="s_mbox" value="${esc(P.get('mailbox_url') || DEFAULT_MAILBOX)}"></div>
+    <div class="fld"><label>Kata laluan share (jika ada)</label><input id="s_mboxp" type="password" value="${v('mailbox_pass')}"></div>
+    <div class="note">Senarai emel, kumpulan, status balasan & emel yang dihantar disimpan dalam <b>${MAIL_FILE}</b>; kandungan penuh setiap emel sebagai <b>emel_&lt;id&gt;.html</b>.</div>
+    <div class="actions"><button class="btn" id="s_mboxsync">Sync data emel sekarang</button></div>
+    <div id="s_mboxst" class="${P.get('mailbox_err') ? 'status-err' : 'status-ok'}">${P.get('mailbox_err') ? esc(P.get('mailbox_err')) : (+P.get('mailbox_last') ? 'Sync terakhir ' + hm(+P.get('mailbox_last')) : '')}</div>
+
+    <h3>ARAHAN SUARA</h3>
+    <div class="note">Arahan: <b>EMAIL</b> (buka emel; "email KPM" buka kumpulan KPM) · <b>MEETING</b> (senarai projek) · <b>REPLY EMAIL</b> + arahan (cth. "reply email sahkan hadir dan minta agenda") · <b>SEND EMAIL</b> (hantar draf yang dibuka).</div>
+    <div class="fld"><label>Bahasa pengecaman</label><select id="s_vlang">${[['ms-MY', 'Bahasa Melayu (Malaysia)'], ['en-MY', 'English (Malaysia)'], ['en-US', 'English (US)']].map(([k, l]) => `<option value="${k}" ${(P.get('voice_lang') || 'ms-MY') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="kv"><span class="n">Mikrofon</span><b class="${mic ? 'status-ok' : 'status-err'}">${mic ? 'DIBENARKAN' : 'BELUM'}</b>${mic ? '' : '<button class="btn" id="s_mic">Benarkan</button>'}</div>
+    <div class="note"><b>Cara buka app dengan suara (seperti Siri):</b><br>
+      1. <b>"Hey Google, buka Status Kerja"</b> — terus berfungsi.<br>
+      2. <b>Tekan lama butang kuasa / Home</b>: tetapkan Status Kerja sebagai <i>Apl pembantu digital</i> → app terus mendengar arahan. <button class="btn" id="s_assist" style="margin-top:6px">Buka tetapan pembantu</button><br>
+      3. <b>Mod dengar (eksperimen)</b>: sebut kata pemicu bila-bila masa, cth. <i>"${esc(P.get('wake_phrase') || 'status kerja')} email"</i>.</div>
+    <label class="toggle"><input type="checkbox" id="s_wake" ${P.get('wake_on') === '1' ? 'checked' : ''}> Mod dengar sentiasa (guna bateri lebih; notifikasi kekal dipapar)</label>
+    <div class="g2"><div class="fld"><label>Kata pemicu</label><input id="s_wphrase" value="${esc(P.get('wake_phrase') || 'status kerja')}"></div>
+      <div class="fld"><label>Buka app dari latar</label>${ov ? '<div class="status-ok" style="padding:12px 0">DIBENARKAN</div>' : '<button class="btn" id="s_overlay">Benarkan "papar atas app lain"</button>'}</div></div>`;
+}
+function bindMailSettings(sh) {
+  const g = id => sh.querySelector(id);
+  const save = () => {
+    P.set('mail_name', g('#s_mname').value.trim()); P.set('mail_title', g('#s_mtitle').value.trim());
+    P.set('smtp_host', g('#s_shost').value.trim()); P.set('smtp_port', g('#s_sport').value); P.set('smtp_pass', g('#s_spass').value);
+    P.set('mail_footer', g('#s_mfoot').checked ? '1' : '0');
+    P.set('mailbox_url', g('#s_mbox').value.trim()); P.set('mailbox_pass', g('#s_mboxp').value);
+    P.set('voice_lang', g('#s_vlang').value); P.set('wake_phrase', g('#s_wphrase').value.trim() || 'status kerja');
+    const lines = g('#s_mgroups').value.split('\n').map(l => l.trim()).filter(Boolean);
+    if (lines.length) P.set('mail_groups', JSON.stringify(lines.map(l => { const i = l.indexOf(':'); return i > 0 ? { name: l.slice(0, i).trim(), hint: l.slice(i + 1).trim() } : { name: l, hint: '' }; })));
+  };
+  g('#s_mregroup').onclick = async () => { save(); toast('Claude sedang mengelaskan semula…'); const r = await nAsync('mailClassify', true); toast(r.ok ? `${r.count} emel dikelaskan semula` : 'Gagal'); syncMailBox(); };
+  g('#s_mboxsync').onclick = async () => { save(); const st = g('#s_mboxst'); st.className = ''; st.textContent = 'Menyegerak…'; await doSyncMailBox(); const e = P.get('mailbox_err'); st.className = e ? 'status-err' : 'status-ok'; st.textContent = e || 'OK — disimpan dalam ' + MAIL_FILE; };
+  const mic = g('#s_mic'); if (mic) mic.onclick = () => N.requestMic();
+  const ov = g('#s_overlay'); if (ov) ov.onclick = () => N.openOverlaySettings();
+  g('#s_assist').onclick = () => N && N.openAssistantSettings();
+  g('#s_wake').onchange = e => {
+    save();
+    if (e.target.checked && N && !N.micPermission()) { N.requestMic(); e.target.checked = false; toast('Benarkan mikrofon dahulu, kemudian hidupkan semula'); return; }
+    if (N) N.wakeSet(e.target.checked); P.set('wake_on', e.target.checked ? '1' : '0');
+    toast(e.target.checked ? `Mod dengar hidup — sebut "${P.get('wake_phrase') || 'status kerja'}"` : 'Mod dengar dimatikan');
+  };
+  return save;
+}
