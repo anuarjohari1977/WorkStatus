@@ -109,7 +109,7 @@ function openMail(id, mode) {
         <div class="mmeta"><b>${esc(senderName(m))}</b> &lt;${esc(m.fromEmail || '')}&gt;<br>Kepada: ${esc(m.to || '')}${m.cc ? '<br>Sk: ' + esc(m.cc) : ''}<br>${esc(m.date || '')}${m.folder && m.folder !== 'INBOX' ? ` · 📁 ${esc(m.folder.replace(/^INBOX[./]/, ''))}` : ''}</div>
         ${(m.att || []).length ? `<div class="matts">${m.att.map(a => { const [n, t, sz] = String(a).split('|'); const kb = Math.max(1, Math.round((+sz || 0) / 1024)); return `<span class="attchip">📎 ${esc(n)} <small>${kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'}</small></span>`; }).join('')}</div>` : ''}
         <div class="mtools"><select id="mo_grp">${groups.map(g => `<option ${g === m.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
-          <button class="btn" id="mo_reply">↩ Balas</button><button class="btn ghost" id="mo_all">↩↩ Balas semua</button><button class="btn ghost" id="mo_fwd">↪ Majukan</button></div></div>
+</div></div>
       <div class="epbody mframe" id="mo_body"></div>
     </div>
     <div class="eprev" id="mo_comp"></div>
@@ -133,9 +133,6 @@ function openMail(id, mode) {
     } else body.innerHTML = `<pre class="mplain">${esc(m.text || m.snippet || '')}</pre>`;
     sh.querySelector('#mo_grp').onchange = e => { mailSet(m.id, 'group', e.target.value); mailSet(m.id, 'manualGroup', true); toast('Dipindah ke ' + e.target.value); render(); syncMailBox(); };
     const comp = sh.querySelector('#mo_comp');
-    sh.querySelector('#mo_reply').onclick = () => mountComposer(comp, m, 'reply');
-    sh.querySelector('#mo_all').onclick = () => mountComposer(comp, m, 'all');
-    sh.querySelector('#mo_fwd').onclick = () => mountComposer(comp, m, 'fwd');
     mountComposer(comp, m, mode || 'reply');
     const obs = new MutationObserver(() => { if (!document.body.contains(sh)) { MAIL_OPEN = null; COMPOSER = null; obs.disconnect(); render(); } });
     obs.observe(document.getElementById('sheets'), { childList: true });
@@ -149,24 +146,42 @@ function openComposer(m, mode) {
   });
 }
 function addrList(s) { return String(s || '').split(/[,;]/).map(x => x.trim()).filter(Boolean); }
-function mountComposer(box, m, mode) {
+/* Alamat emel sahaja (selamat walaupun nama mengandungi koma), huruf kecil, tanpa ulangan */
+function emailsIn(s) { return [...new Set((String(s || '').match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).map(x => x.toLowerCase()))]; }
+/* Penerima mengikut mod:
+ *   reply = Kepada: pengirim sahaja
+ *   all   = Kepada: pengirim · Sk: semua penerima lain (Kepada + Sk asal, kecuali anda)
+ *   fwd   = Kepada: kosong (anda isi penerima baru) */
+function replyAddrs(m, mode) {
   const me = myEmail();
-  let to = '', cc = '', subject = '';
+  if (!m || mode === 'fwd' || mode === 'new') return { to: '', cc: '' };
+  let sender = emailsIn(m.replyTo)[0] || emailsIn(m.fromEmail || m.from)[0] || '';
+  const orig = emailsIn(m.to).concat(emailsIn(m.cc));
+  let to = [sender];
+  // emel yang anda sendiri hantar: balas kepada penerima asalnya
+  if (me && sender === me) to = emailsIn(m.to).filter(a => a !== me).slice(0, mode === 'all' ? 99 : 1);
+  if (!to.length || !to[0]) to = emailsIn(m.to).filter(a => a !== me).slice(0, 1);
+  const cc = mode === 'all' ? orig.filter(a => a !== me && !to.includes(a) && a !== sender) : [];
+  return { to: to.filter(Boolean).join(', '), cc: cc.join(', ') };
+}
+function mountComposer(box, m, mode, keep) {
+  let subject = '';
+  const { to, cc } = replyAddrs(m, mode);
   if (m && mode !== 'new') {
     const sub = m.subject || '';
-    if (mode === 'fwd') { subject = /^fwd?:/i.test(sub) ? sub : 'Fwd: ' + sub; }
-    else {
-      subject = /^re:/i.test(sub) ? sub : 'Re: ' + sub;
-      to = m.replyTo || m.fromEmail || '';
-      if (mode === 'all') {
-        const others = addrList(m.to).concat(addrList(m.cc)).filter(a => !a.toLowerCase().includes(me) && !a.toLowerCase().includes(String(to).toLowerCase()));
-        cc = others.join(', ');
-      }
-    }
+    if (mode === 'fwd') subject = /^fwd?:/i.test(sub) ? sub : 'Fwd: ' + sub;
+    else subject = /^re:/i.test(sub) ? sub : 'Re: ' + sub;
   }
-  const title = mode === 'fwd' ? 'MAJUKAN' : mode === 'new' ? 'EMEL BARU' : mode === 'all' ? 'BALAS SEMUA' : 'BALAS';
+  const tab = (k, label) => `<button type="button" class="updtab ${mode === k ? 'on' : ''}" data-cmode="${k}">${label}</button>`;
+  const head = m && mode !== 'new'
+    ? `<div class="ctabs">${tab('reply', '↩ BALAS')}${tab('all', '↩↩ BALAS SEMUA')}${tab('fwd', '↪ MAJUKAN')}</div>`
+    : `<span class="updtab on">✉ EMEL BARU</span>`;
+  const modeNote = mode === 'reply' ? 'Balas kepada pengirim sahaja'
+    : mode === 'all' ? `Kepada pengirim · Sk kepada ${emailsIn(cc).length} penerima lain`
+    : mode === 'fwd' ? 'Majukan kepada penerima baru — isi alamat emel di Kepada' : '';
   box.innerHTML = `
-    <div class="ephead"><span class="updtab on">✉ ${title}</span><span class="sp"></span><button type="button" class="btn ghost micbtn" id="c_voicecmd" title="Arahan suara">🎤</button></div>
+    <div class="ephead">${head}<span class="sp"></span><button type="button" class="btn ghost micbtn" id="c_voicecmd" title="Arahan suara">🎤</button></div>
+    ${modeNote ? `<div class="cmodenote">${esc(modeNote)}</div>` : ''}
     <div class="cpane">
       <div class="fld"><label>Kepada</label><input id="c_to" value="${esc(to)}" placeholder="nama@contoh.com, …"></div>
       <div class="fld"><label>Sk (CC)</label><input id="c_cc" value="${esc(cc)}"></div>
@@ -208,6 +223,13 @@ function mountComposer(box, m, mode) {
   $c('#c_gen').onclick = generate;
   $c('#c_send').onclick = () => confirmSend();
   COMPOSER = { box, m, mode, generate, $c };
+  // tukar mod tanpa hilang arahan / kandungan yang telah ditaip
+  box.querySelectorAll('[data-cmode]').forEach(b => b.onclick = () => {
+    if (b.dataset.cmode === mode) return;
+    mountComposer(box, m, b.dataset.cmode, { ins: $c('#c_ins').value, body: $c('#c_body').value });
+  });
+  if (keep) { $c('#c_ins').value = keep.ins || ''; $c('#c_body').value = keep.body || ''; }
+  if (mode === 'fwd' && keep) setTimeout(() => $c('#c_to').focus(), 50);
 }
 function composerSystem() {
   const name = P.get('mail_name') || '', title = P.get('mail_title') || '';
