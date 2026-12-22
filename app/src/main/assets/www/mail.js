@@ -4,12 +4,15 @@
  */
 'use strict';
 
-let MAILS = [], MGROUP = 'Semua', MQUERY = '', MAIL_OPEN = null, COMPOSER = null, VOICE_TARGET = null, SEND_TIMER = null;
+let MAILS = [], MAILS_T = 0, MLIMIT = 150, MAIL_BODY = {}, MGROUP = 'Semua', MQUERY = '', MAIL_OPEN = null, COMPOSER = null, VOICE_TARGET = null, SEND_TIMER = null;
 const DEFAULT_MAILBOX = 'https://box.fhsbatwork.com.my/s/HiXY77DpDdANeke';
 const MAIL_FILE = 'statuskerja_emel.json';
 
 /* ---------- data ---------- */
-function loadMails() {
+function loadMails(force) {
+  // indeks emel boleh mencecah ribuan rekod: muat semula hanya bila perlu
+  if (!force && MAILS_T && Date.now() - MAILS_T < 4000) return;
+  MAILS_T = Date.now();
   try {
     if (N && N.mailList) MAILS = JSON.parse(N.mailList());
     else MAILS = JSON.parse(localStorage.getItem('sk_mock_mails') || '[]');
@@ -21,10 +24,11 @@ function mailGroups() {
     if (N && N.mailGroups) return JSON.parse(N.mailGroups()).map(g => g.name);
   } catch (e) { }
   try { const g = JSON.parse(P.get('mail_groups') || '[]'); if (g.length) return g.map(x => x.name); } catch (e) { }
-  return ['KPM', 'JPS-IFOS 2', 'FHSB.COM.MY', 'Lain-lain'];
+  return ['KPM', 'JPS-IFOS 2', 'FHSB.COM.MY', 'Bank', 'HP', 'Canon', 'Lain-lain'];
 }
 function mailFull(id) {
-  if (N && N.mailGet) { try { return JSON.parse(N.mailGet(id)); } catch (e) { return {}; } }
+  // kandungan emel berada dalam Box; MAIL_BODY = salinan yang telah diambil (memori sahaja)
+  if (N && N.mailGet) { try { const m = JSON.parse(N.mailGet(id)); const b = MAIL_BODY[id]; if (b && !m.html) { m.html = b.html; m.text = b.text; } return m; } catch (e) { return {}; } }
   const m = MAILS.find(x => x.id === id) || {};
   return { ...m, html: localStorage.getItem('sk_mock_html_' + id) || '', text: m.snippet || '' };
 }
@@ -33,6 +37,7 @@ function mailSet(id, field, value) {
   if (N && N.mailSet) N.mailSet(id, field, typeof value === 'boolean' ? String(value) : String(value));
   else localStorage.setItem('sk_mock_mails', JSON.stringify(MAILS));
 }
+const senderName = m => { const n = String(m.fromName || ''); return !n || n.startsWith('<') ? (m.fromEmail || String(m.from || '').replace(/[<>]/g, '')) : n; };
 const myEmail = () => (P.get('imap_user') || '').trim().toLowerCase();
 function sentList() { try { return JSON.parse(P.get('mail_sent') || '[]'); } catch (e) { return []; } }
 function mailWhen(ts) {
@@ -57,36 +62,38 @@ function vEmel() {
   const unread = MAILS.filter(m => !m.read).length;
   const chip = (g, n, u) => `<button class="chip mchip ${MGROUP === g ? 'on' : ''}" data-mg="${esc(g)}" style="${g !== 'Semua' ? `--gc:${groupColor(g)}` : ''}">${esc(g)} <b>${n}</b>${u ? `<i>${u}</i>` : ''}</button>`;
   const cfgOk = !!P.get('imap_host');
-  const days = +P.get('imap_days') || 30;
+  const days = +P.get('imap_days') || 180;
+  const period = days % 30 === 0 && days >= 60 ? (days / 30) + ' bulan' : days + ' hari';
   return `
   <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
     <input id="mq" placeholder="Cari emel, pengirim, subjek…" value="${esc(MQUERY)}"></div>
   <div class="chips">${chip('Semua', MAILS.length, unread)}${groups.map(g => chip(g, (counts[g] || {}).n || 0, (counts[g] || {}).u || 0)).join('')}</div>
   <div class="mailbar"><button class="btn" id="mScan">⟳ Imbas emel</button><button class="btn ghost" id="mNew">✉ Tulis baru</button>
     <button class="btn ghost" id="mRegroup">🏷 Kelaskan semula</button><span class="mprog" id="mProg">${N && N.getPref('scan_prog') ? 'Mengimbas ' + esc(N.getPref('scan_prog')) + '…' : ''}</span><span class="sp"></span><button class="btn ghost micbtn" id="mVoice">🎤 Arahan suara</button></div>
-  <div class="mdays">Semua emel masuk dalam ${days} hari lepas · ${MAILS.length} emel${+P.get('imap_last_scan') ? ' · imbasan terakhir ' + mailWhen(+P.get('imap_last_scan')) : ''}</div>
+  <div class="mdays">Semua emel masuk dalam ${period} lepas · ${MAILS.length} emel · kandungan disimpan dalam Box${+P.get('imap_last_scan') ? ' · imbasan terakhir ' + mailWhen(+P.get('imap_last_scan')) : ''}</div>
   ${!cfgOk ? `<div class="note warn">Tetapan emel (IMAP) belum diisi. Buka ⚙ Tetapan → EMEL (IMAP).</div>` : ''}
-  <div class="mlist">${list.length ? list.map(m => `
+  <div class="mlist">${list.length ? list.slice(0, MLIMIT).map(m => `
     <div class="mrow ${m.read ? '' : 'unread'}" data-mail="${esc(m.id)}">
       <i class="mdot"></i>
       <div class="mb">
-        <div class="mt1"><span class="mfrom">${esc(m.fromName || m.from)}</span><span class="mdate">${mailWhen(m.ts)}</span></div>
+        <div class="mt1"><span class="mfrom">${esc(senderName(m))}</span><span class="mdate">${mailWhen(m.ts)}</span></div>
         <div class="msub">${m.replied ? '<span class="mrep">↩</span>' : ''}${m.ics ? '<span class="mics">📅</span>' : ''}${(m.att || []).length ? `<span class="matt">📎${m.att.length}</span>` : ''}${esc(m.subject || '(tiada subjek)')}</div>
         <div class="msnip">${esc(m.snippet || '')}</div>
       </div>
       <span class="mgrp" style="--gc:${groupColor(m.group)}">${esc(m.group || '…')}</span>
-    </div>`).join('') : `<div class="empty">${MAILS.length ? 'Tiada emel dalam kumpulan ini.' : 'Belum ada emel. Tekan ⟳ Imbas emel.'}</div>`}</div>
+    </div>`).join('') + (list.length > MLIMIT ? `<button class="btn ghost mmore" id="mMore">Tunjuk lagi (${list.length - MLIMIT} emel lagi)</button>` : '') : `<div class="empty">${MAILS.length ? 'Tiada emel dalam kumpulan ini.' : 'Belum ada emel. Tekan ⟳ Imbas emel.'}</div>`}</div>
   ${sentList().length ? `<div class="subhead" style="margin-top:20px">DIHANTAR DARI APP [${sentList().length}]</div>
     <div class="mlist">${sentList().slice(0, 15).map(s => `<div class="mrow read sentrow"><i class="mdot"></i><div class="mb"><div class="mt1"><span class="mfrom">Kepada: ${esc(s.to)}</span><span class="mdate">${mailWhen(s.ts)}</span></div><div class="msub">${esc(s.subject)}</div><div class="msnip">${esc((s.body || '').slice(0, 160))}</div></div></div>`).join('')}</div>` : ''}`;
 }
 function bindEmel() {
   const v = $('#view');
-  v.querySelectorAll('[data-mg]').forEach(b => b.onclick = () => { MGROUP = b.dataset.mg; render(); });
+  v.querySelectorAll('[data-mg]').forEach(b => b.onclick = () => { MGROUP = b.dataset.mg; MLIMIT = 150; render(); });
+  const more = $('#mMore'); if (more) more.onclick = () => { MLIMIT += 300; render(); };
   v.querySelectorAll('[data-mail]').forEach(r => r.onclick = () => openMail(r.dataset.mail));
   const q = $('#mq'); if (q) q.oninput = () => { MQUERY = q.value; const pos = q.selectionStart; render(); const nq = $('#mq'); nq.focus(); nq.setSelectionRange(pos, pos); };
-  const s = $('#mScan'); if (s) s.onclick = async () => { s.disabled = true; s.textContent = 'Mengimbas…'; await scanEmail(true); loadMails(); render(); syncMailBox(); };
+  const s = $('#mScan'); if (s) s.onclick = async () => { s.disabled = true; s.textContent = 'Mengimbas…'; await scanEmail(true); loadMails(true); render(); syncMailBox(); };
   const n = $('#mNew'); if (n) n.onclick = () => openComposer(null, 'new');
-  const g = $('#mRegroup'); if (g) g.onclick = async () => { toast('Claude sedang mengelaskan semua emel…'); const r = await nAsync('mailClassify', true); toast(r.ok ? `${r.count} emel dikelaskan` : 'Gagal mengelaskan'); render(); syncMailBox(); };
+  const g = $('#mRegroup'); if (g) g.onclick = async () => { toast('Claude sedang mengelaskan semua emel…'); const r = await nAsync('mailClassify', true); toast(r.ok ? `${r.count} emel dikelaskan` : 'Gagal mengelaskan'); loadMails(true); render(); syncMailBox(); };
   const mv = $('#mVoice'); if (mv) mv.onclick = () => startVoice(null);
 }
 
@@ -99,7 +106,7 @@ function openMail(id, mode) {
   openSheet('EMEL', `<div class="mgrid">
     <div class="mleft">
       <div class="mhead"><div class="msj">${esc(m.subject || '(tiada subjek)')}</div>
-        <div class="mmeta"><b>${esc(m.fromName || m.from)}</b> &lt;${esc(m.fromEmail || '')}&gt;<br>Kepada: ${esc(m.to || '')}${m.cc ? '<br>Sk: ' + esc(m.cc) : ''}<br>${esc(m.date || '')}${m.folder && m.folder !== 'INBOX' ? ` · 📁 ${esc(m.folder.replace(/^INBOX[./]/, ''))}` : ''}</div>
+        <div class="mmeta"><b>${esc(senderName(m))}</b> &lt;${esc(m.fromEmail || '')}&gt;<br>Kepada: ${esc(m.to || '')}${m.cc ? '<br>Sk: ' + esc(m.cc) : ''}<br>${esc(m.date || '')}${m.folder && m.folder !== 'INBOX' ? ` · 📁 ${esc(m.folder.replace(/^INBOX[./]/, ''))}` : ''}</div>
         ${(m.att || []).length ? `<div class="matts">${m.att.map(a => { const [n, t, sz] = String(a).split('|'); const kb = Math.max(1, Math.round((+sz || 0) / 1024)); return `<span class="attchip">📎 ${esc(n)} <small>${kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : kb + ' KB'}</small></span>`; }).join('')}</div>` : ''}
         <div class="mtools"><select id="mo_grp">${groups.map(g => `<option ${g === m.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>
           <button class="btn" id="mo_reply">↩ Balas</button><button class="btn ghost" id="mo_all">↩↩ Balas semua</button><button class="btn ghost" id="mo_fwd">↪ Majukan</button></div></div>
@@ -108,12 +115,21 @@ function openMail(id, mode) {
     <div class="eprev" id="mo_comp"></div>
   </div>`, (sh, close) => {
     const body = sh.querySelector('#mo_body');
-    if (m.html) {
+    const show = html => {
+      body.innerHTML = '';
       const fr = document.createElement('iframe');
       fr.setAttribute('sandbox', 'allow-same-origin allow-popups allow-popups-to-escape-sandbox');
-      fr.className = 'pvframe'; fr.srcdoc = m.html;
+      fr.className = 'pvframe'; fr.srcdoc = html;
       fr.onload = () => { try { fr.style.height = Math.max(400, fr.contentDocument.documentElement.scrollHeight + 4) + 'px'; } catch (e) { } };
       body.appendChild(fr);
+    };
+    if (m.html) show(m.html);
+    else if (N && N.mailFetch) {
+      body.innerHTML = `<div class="mload">☁ Memuat emel dari Box…</div><pre class="mplain">${esc(m.snippet || '')}</pre>`;
+      nAsync('mailFetch', m.id).then(r => {
+        if (r.ok && r.html) { MAIL_BODY = { [m.id]: { html: r.html, text: r.text } }; m.html = r.html; m.text = r.text; if (document.body.contains(body)) show(r.html); }
+        else if (document.body.contains(body)) body.querySelector('.mload').textContent = '⚠ Tidak dapat memuat emel dari Box' + (r.err ? ' (' + r.err + ')' : '') + ' — semak sambungan internet.';
+      });
     } else body.innerHTML = `<pre class="mplain">${esc(m.text || m.snippet || '')}</pre>`;
     sh.querySelector('#mo_grp').onchange = e => { mailSet(m.id, 'group', e.target.value); mailSet(m.id, 'manualGroup', true); toast('Dipindah ke ' + e.target.value); render(); syncMailBox(); };
     const comp = sh.querySelector('#mo_comp');
@@ -234,7 +250,7 @@ async function doSend() {
     to: $c('#c_to').value, cc: $c('#c_cc').value, subject: $c('#c_sub').value, body: $c('#c_body').value,
     inReplyTo: m && mode !== 'fwd' && mode !== 'new' ? (m.msgid || '') : '', references: m && mode !== 'new' ? (m.refs || m.msgid || '') : '',
     quote: m && mode !== 'new' ? String(full.text || '').slice(0, 20000) : '',
-    quoteHeader: m && mode !== 'new' ? `${mode === 'fwd' ? '---------- Emel dimajukan ----------\nDaripada: ' + m.from + '\nTarikh: ' + m.date + '\nSubjek: ' + m.subject : 'Pada ' + (m.date || '') + ', ' + (m.fromName || m.from) + ' menulis:'}` : '',
+    quoteHeader: m && mode !== 'new' ? `${mode === 'fwd' ? '---------- Emel dimajukan ----------\nDaripada: ' + m.from + '\nTarikh: ' + m.date + '\nSubjek: ' + m.subject : 'Pada ' + (m.date || '') + ', ' + senderName(m) + ' menulis:'}` : '',
   };
   const r = await nAsync('sendEmail', JSON.stringify(payload));
   btn.disabled = false; btn.textContent = '📤 SEND EMAIL';
@@ -343,26 +359,15 @@ async function doSyncMailBox() {
       if (r.replied && !m.replied) mailSet(m.id, 'replied', r.replied);
     }
     const ids = new Set(MAILS.map(m => m.id));
-    const mails = MAILS.concat((remote.mails || []).filter(x => !ids.has(x.id))).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 1500);
+    const mails = MAILS.concat((remote.mails || []).filter(x => !ids.has(x.id))).sort((a, b) => (b.ts || 0) - (a.ts || 0));
     const sids = new Set(sentList().map(s => s.id));
     const sent = sentList().concat((remote.sent || []).filter(s => !sids.has(s.id))).sort((a, b) => b.ts - a.ts).slice(0, 1000);
     P.set('mail_sent', JSON.stringify(sent.slice(0, 300)));
-    const out = JSON.stringify({ app: 'StatusKerja', updated: new Date().toISOString(), owner: myEmail(), groups: mailGroups(), mails, sent }, null, 1);
+    const out = JSON.stringify({ app: 'StatusKerja', updated: new Date().toISOString(), owner: myEmail(), groups: mailGroups(), count: mails.length, mails, sent });
     if (!rd.exists || out !== rd.body) await cloudWrite(c, rd, out);
-    // kandungan penuh setiap emel (HTML) — beberapa setiap kali
-    const key = P.get('cloud_target_' + c.url), t = targets(c).find(x => x.key === key);
-    if (t && !t.file) {
-      const done = new Set(JSON.parse(P.get('box_mail_up') || '[]'));
-      let n = 0;
-      for (const m of MAILS) {
-        if (done.has(m.id) || n >= 15) continue;
-        const full = mailFull(m.id); if (!full.html) { done.add(m.id); continue; }
-        const url = t.url.replace(/[^/]*$/, encodeURIComponent('emel_' + m.id.replace(/[^A-Za-z0-9_-]/g, '_') + '.html'));
-        const r = await nAsync('http', 'PUT', url, JSON.stringify(Object.assign(JSON.parse(hdr(t)), { 'Content-Type': 'text/html; charset=utf-8' })), full.html);
-        if (r.status >= 200 && r.status < 300) { done.add(m.id); n++; } else break;
-      }
-      P.set('box_mail_up', JSON.stringify([...done].slice(-3000)));
-    }
+    // kandungan penuh setiap emel (emel_<id>.html) dimuat naik oleh app semasa imbasan;
+    // yang tertangguh (tiada internet) dipindah ke Box sekarang dan dipadam dari tablet
+    if (N.mailBoxFlush) { const f = await nAsync('mailBoxFlush'); if (f.moved) MAILS_T = 0; }
     P.set('mailbox_last', String(Date.now())); P.set('mailbox_err', '');
   } catch (e) {
     P.set('mailbox_err', e.message);
@@ -389,6 +394,7 @@ function mailSettingsHtml() {
     <h3>KUMPULAN EMEL (CLAUDE)</h3>
     <div class="note">Format setiap baris: <b>Nama: kata kunci, kata kunci, @domain | petunjuk untuk Claude</b><br>
       • kata kunci dicari dalam <b>subjek</b> (paling kuat) & kandungan · <b>@domain</b> = domain pengirim (cth. @water.gov.my, @moe.gov.my)<br>
+      • <b>!@domain</b> = emel daripada domain ini SENTIASA masuk kumpulan itu (cth. Bank, HP, Canon)<br>
       • Peraturan disemak dahulu; Claude hanya mengelaskan emel yang tidak padan mana-mana peraturan · baris terakhir = Lain-lain</div>
     <div class="fld"><label>Kumpulan & peraturan</label>
       <textarea id="s_mgroups" style="min-height:120px;font-family:var(--mono);font-size:13px">${esc(gtxt)}</textarea></div>
@@ -397,7 +403,7 @@ function mailSettingsHtml() {
     <h3>DATA EMEL · BOX</h3>
     <div class="fld"><label>Link share Box untuk data emel</label><input id="s_mbox" value="${esc(P.get('mailbox_url') || DEFAULT_MAILBOX)}"></div>
     <div class="fld"><label>Kata laluan share (jika ada)</label><input id="s_mboxp" type="password" value="${v('mailbox_pass')}"></div>
-    <div class="note">Senarai emel, kumpulan, status balasan & emel yang dihantar disimpan dalam <b>${MAIL_FILE}</b>; kandungan penuh setiap emel sebagai <b>emel_&lt;id&gt;.html</b>.</div>
+    <div class="note">Semua emel 6 bulan disimpan dalam Box, <b>bukan dalam tablet</b>: kandungan penuh setiap emel sebagai <b>emel_&lt;id&gt;.html</b> (dimuat naik terus semasa imbasan); senarai emel, kumpulan, status balasan & emel yang dihantar dalam <b>${MAIL_FILE}</b>. Tablet hanya simpan indeks ringkas (subjek, pengirim, tarikh) untuk senarai.</div>
     <div class="actions"><button class="btn" id="s_mboxsync">Sync data emel sekarang</button></div>
     <div id="s_mboxst" class="${P.get('mailbox_err') ? 'status-err' : 'status-ok'}">${P.get('mailbox_err') ? esc(P.get('mailbox_err')) : (+P.get('mailbox_last') ? 'Sync terakhir ' + hm(+P.get('mailbox_last')) : '')}</div>
 

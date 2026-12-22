@@ -326,6 +326,37 @@ public class Bridge {
         return MailStore.get(act, id).toString();
     }
 
+    /** Kandungan emel: salinan dalam tablet (jika masih tertangguh) atau terus dari Box. */
+    @JavascriptInterface
+    public void mailFetch(int id, String mailId) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try {
+                JSONObject m = MailStore.get(act, mailId);
+                String html = m.optString("html");
+                if (html.isEmpty()) html = BoxStore.get(act, mailId);
+                r.put("ok", !html.isEmpty());
+                r.put("html", html);
+                r.put("text", BoxStore.text(html));
+                r.put("err", Prefs.get(act, "box_err", ""));
+            } catch (Exception e) { /* ok=false */ }
+            cb(id, r);
+        }).start();
+    }
+
+    /** Pindahkan salinan emel yang masih dalam tablet ke Box. */
+    @JavascriptInterface
+    public void mailBoxFlush(int id) {
+        new Thread(() -> {
+            JSONObject r = new JSONObject();
+            try {
+                r.put("moved", BoxStore.flush(act));
+                r.put("ok", true);
+            } catch (Exception e) { /* ok=false */ }
+            cb(id, r);
+        }).start();
+    }
+
     @JavascriptInterface
     public String mailGroups() {
         return MailStore.groups(act).toString();

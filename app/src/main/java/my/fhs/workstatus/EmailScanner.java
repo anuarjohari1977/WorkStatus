@@ -55,8 +55,8 @@ public final class EmailScanner {
             String user = Prefs.get(c, "imap_user", "").trim();
             String pass = Prefs.get(c, "imap_pass", "");
             String folderSetting = Prefs.get(c, "imap_folder", "*").trim(); // "*" = semua folder emel masuk
-            int days = Math.max(1, Prefs.integer(c, "imap_days", 30)); // tab Emel: semua emel masuk 30 hari
-            int maxPerRun = 600; // cukup untuk isi peti masuk 30 hari pada imbasan pertama
+            int days = Math.max(1, Prefs.integer(c, "imap_days", 180)); // tab Emel: semua emel masuk 6 bulan
+            int maxPerRun = 2500; // imbasan pertama 6 bulan: ribuan emel (kemajuan dipapar)
 
             JSONArray seenArr = Prefs.arr(c, "imap_seen");
             Set<String> seen = new HashSet<>();
@@ -71,6 +71,12 @@ public final class EmailScanner {
                 cal.add(Calendar.DAY_OF_YEAR, -days);
                 String since = new SimpleDateFormat("d-MMM-yyyy", Locale.ENGLISH).format(cal.getTime());
                 long oldLimit = System.currentTimeMillis() - 21L * 24 * 3600_000L; // Claude cari mesyuarat hanya 21 hari terkini
+                Calendar cal30 = Calendar.getInstance();
+                cal30.add(Calendar.DAY_OF_YEAR, -30);
+                String since30 = new SimpleDateFormat("d-MMM-yyyy", Locale.ENGLISH).format(cal30.getTime());
+                long recentFrom = cal30.getTimeInMillis();
+                JSONArray fstats = new JSONArray();
+                MailStore.beginBatch(c);
                 // rancang: semua folder emel masuk, emel terbaru yang belum diimbas dahulu
                 List<Plan> plan = new ArrayList<>();
                 int budget = maxPerRun;
@@ -92,6 +98,20 @@ public final class EmailScanner {
                             for (String t : l.substring(8).trim().split("\\s+")) if (!t.isEmpty()) uids.add(t);
                         }
                     }
+                    // emel 30 hari terkini: muat turun penuh; lebih lama: lebih ringan
+                    if (days > 30) {
+                        try {
+                            Resp r30 = imap.cmd("UID SEARCH SINCE " + since30);
+                            for (String l : r30.lines) if (l.startsWith("* SEARCH"))
+                                for (String t : l.substring(8).trim().split("\\s+")) if (!t.isEmpty()) pl.recent.add(t);
+                        } catch (Exception ignored) { }
+                    }
+                    try {
+                        JSONObject fs = new JSONObject();
+                        fs.put("f", fo);
+                        fs.put("n", uids.size());
+                        fstats.put(fs);
+                    } catch (Exception ignored) { }
                     // proses dari LAMA ke BARU supaya pindaan jemputan (SEQUENCE lebih tinggi) menimpa versi lama
                     for (int i = uids.size() - 1; i >= 0 && budget > 0; i--) {
                         String key = fo + ":" + pl.uv + ":" + uids.get(i);
@@ -107,11 +127,13 @@ public final class EmailScanner {
                 List<String> todo = pl.uids;
                 for (String uid : todo) {
                     String key = folder + ":" + uidValidity + ":" + uid;
-                    Resp fr = imap.cmd("UID FETCH " + uid + " (FLAGS BODY.PEEK[]<0.250000>)");
+                    boolean recent = days <= 30 || pl.recent.contains(uid);
+                    Resp fr = imap.cmd("UID FETCH " + uid + " (FLAGS BODY.PEEK[]<0." + (recent ? 250000 : 80000) + ">)");
                     scanned++;
                     Prefs.put(c, "scan_prog", scanned + "/" + totalTodo);
                     String raw = fr.literals.isEmpty() ? "" : new String(fr.literals.get(0), StandardCharsets.ISO_8859_1);
                     MimeUtil.Msg msg = MimeUtil.parse(raw);
+                    if (!recent && MailStore.parseDate(msg.date) < recentFrom) msg.images.clear(); // jimat storan untuk emel lama
                     String ref = msg.messageId.isEmpty() ? key : msg.messageId;
                     String preview = EmailStore.buildHtml(msg); // salinan emel (tab Emel & paparan mesyuarat)
                     seen.add(key);
@@ -120,6 +142,12 @@ public final class EmailScanner {
                     for (String l : fr.lines) if (l.contains("\\Seen")) isRead = true;
                     MailStore.add(c, key, folder, uid, isRead, msg, msg.text(), preview);
                     newMails++;
+                    if (newMails % 100 == 0) { // simpan kemajuan (jika imbasan latar dihentikan sistem)
+                        MailStore.checkpoint(c);
+                        JSONArray ck = new JSONArray();
+                        for (String sk : seen) ck.put(sk);
+                        Prefs.putNow(c, "imap_seen", ck.toString());
+                    }
 
                     // 1) Jemputan kalendar (.ics) — tepat, tidak perlu teka tarikh
                     List<IcsParser.Event> evs = IcsParser.parse(msg.calendar.toString());
@@ -174,16 +202,19 @@ public final class EmailScanner {
                     }
                 }
                 } // folder
+                Prefs.put(c, "scan_folders", fstats.toString());
                 try { imap.cmd("LOGOUT"); } catch (Exception ignored) { }
             } finally {
+                MailStore.endBatch(c);
                 imap.close();
                 JSONArray keep = new JSONArray();
                 List<String> all = new ArrayList<>(seen);
-                for (int i = Math.max(0, all.size() - 3000); i < all.size(); i++) keep.put(all.get(i));
+                for (int i = Math.max(0, all.size() - 30000); i < all.size(); i++) keep.put(all.get(i));
                 Prefs.putNow(c, "imap_seen", keep.toString());
             }
 
-            EmailStore.cleanup(c, 180L * 24 * 3600_000L);
+            try { BoxStore.flush(c); } catch (Exception ignored) { } // emel yang tertangguh -> Box, padam dari tablet
+            EmailStore.cleanup(c, (Math.max(30, days) + 14L) * 24 * 3600_000L);
             addPending(c, found);
             CalendarSync.addFromEmail(c, found);
             ReminderScheduler.addMeetings(c, found);
@@ -261,11 +292,12 @@ public final class EmailScanner {
     static final class Plan {
         String folder, uv = "0";
         final List<String> uids = new ArrayList<>();
+        final Set<String> recent = new HashSet<>();
     }
 
     private static final Pattern LIST_RE = Pattern.compile("^\\* LIST \\(([^)]*)\\) (\"[^\"]*\"|NIL) (.+)$");
     private static final Pattern SKIP_LEAF = Pattern.compile(
-            "(sent|sent items|sent messages|sent mail|draft|drafts|trash|deleted|deleted items|deleted messages|junk|junk e-?mail|spam|bulk mail|outbox|archive|archives|bin|notes|calendar|contacts|tasks|journal|conversation history|sync issues.*)",
+            "(sent|sent items|sent messages|sent mail|draft|drafts|trash|deleted|deleted items|deleted messages|junk|junk e-?mail|spam|bulk mail|outbox|bin|notes|calendar|contacts|tasks|journal|conversation history|sync issues.*)",
             Pattern.CASE_INSENSITIVE);
 
     /** "*" = INBOX + semua folder emel masuk (kecuali Sent/Drafts/Trash/Junk/Spam/Archive). Atau senarai dipisah koma. */

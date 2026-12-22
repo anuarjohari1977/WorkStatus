@@ -410,14 +410,14 @@ function mergeMsg(r) {
 let scanning = false;
 async function scanEmail(manual) {
   if (scanning) return; scanning = true;
-  if (manual) toast('Mengimbas emel 30 hari…');
+  if (manual) toast(`Mengimbas semua emel ${(+P.get('imap_days') || 180) >= 180 ? '6 bulan' : (+P.get('imap_days') || 180) + ' hari'}… (imbasan pertama mungkin lama)`, 4000);
   const poll = setInterval(() => { const p = N ? N.getPref('scan_prog') : ''; const el = document.getElementById('mProg'); if (el) el.textContent = p ? `Mengimbas ${p}…` : ''; }, 1500);
   const r = await nAsync('scanEmail');
   clearInterval(poll); const pe = document.getElementById('mProg'); if (pe) pe.textContent = '';
   scanning = false;
   absorbPending();
   if (!r.ok) { if (manual) toast('Imbas emel gagal: ' + r.error, 4500); return r; }
-  loadMails(); if (TAB === 'emel') render(); syncMailBox();
+  loadMails(true); if (TAB === 'emel') render(); syncMailBox();
   if (manual) toast(`Imbas: ${r.scanned} emel · ${r.invites || 0} jemputan kalendar · ${r.found} mesyuarat${r.warning ? ' — ' + r.warning : ''}`, 5000);
   render();
   return r;
@@ -1305,7 +1305,7 @@ function openSettings() {
     <div class="g2"><div class="fld"><label>Emel</label><input id="s_iuser" value="${v('imap_user')}" placeholder="nama@syarikat.com.my"></div>
       <div class="fld"><label>Kata laluan / App password</label><input id="s_ipass" type="password" value="${v('imap_pass')}"></div></div>
     <div class="g3"><div class="fld"><label>Folder (* = semua)</label><input id="s_ifold" value="${esc(P.get('imap_folder') || '*')}"></div>
-      <div class="fld"><label>Imbas (hari)</label><input id="s_idays" inputmode="numeric" value="${esc(P.get('imap_days') || '30')}"></div>
+      <div class="fld"><label>Imbas (hari)</label><input id="s_idays" inputmode="numeric" value="${esc(P.get('imap_days') || '180')}"></div>
       <div class="fld"><label>Setiap (minit)</label><select id="s_iint">${[15, 30, 60, 120, 240].map(n => `<option ${(+P.get('imap_interval') || 60) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div></div>
     <label class="toggle"><input type="checkbox" id="s_iauto" ${P.get('imap_auto') === '0' ? '' : 'checked'}> Imbas automatik di latar belakang</label>
     <div class="note warn">Gmail: aktifkan 2-Step Verification dan guna <b>App Password</b>. Microsoft 365/Outlook syarikat biasanya menyekat IMAP kata laluan — jika gagal, guna butang <b>Kongsi → Status Kerja</b> dalam app Outlook/Gmail, atau + → Tampal emel.</div>
@@ -1345,7 +1345,7 @@ function openSettings() {
         P.set('cloud_url', g('#s_url')); P.set('cloud_pass', sh.querySelector('#s_pass').value); P.set('cloud_file', g('#s_file') || DEFAULT_FILE);
         P.set('claude_key', g('#s_ckey')); P.set('claude_model', g('#s_cmodel'));
         P.set('imap_host', g('#s_ihost')); P.set('imap_port', g('#s_iport') || '993'); P.set('imap_user', g('#s_iuser')); P.set('imap_pass', sh.querySelector('#s_ipass').value);
-        P.set('imap_folder', g('#s_ifold') || '*'); P.set('imap_days', g('#s_idays') || '30'); P.set('imap_interval', g('#s_iint'));
+        P.set('imap_folder', g('#s_ifold') || '*'); P.set('imap_days', g('#s_idays') || '180'); P.set('imap_interval', g('#s_iint'));
         P.set('imap_auto', sh.querySelector('#s_iauto').checked ? '1' : '0');
       };
       sh.querySelectorAll('[data-host]').forEach(b => b.onclick = () => { sh.querySelector('#s_ihost').value = b.dataset.host; sh.querySelector('#s_iport').value = '993'; });
@@ -1477,10 +1477,20 @@ function init() {
   setTimeout(() => { if (calOn()) syncCalendar(); }, 3000);
   setTimeout(() => checkUpdate(false), 5000);
   setTimeout(() => { if (P.get('imap_host')) syncMailBox(); }, 8000);
+  // v5.4: semua emel 6 bulan + kumpulan Bank / HP / Canon + kandungan emel dipindah ke Box
+  if (N && P.get('mig_6mo') !== '1') {
+    P.set('mig_6mo', '1'); P.set('mig_rules1', '1');
+    if ((+P.get('imap_days') || 0) < 180) P.set('imap_days', '180');
+    setTimeout(async () => {
+      const r = await nAsync('mailClassify', true);
+      if (r.ok && r.count) { toast(`🏷 ${r.count} emel dikelaskan semula (Bank, HP, Canon ditambah)`, 4000); loadMails(true); if (TAB === 'emel') render(); }
+      if (P.get('imap_host')) setTimeout(() => scanEmail(false), 4000);
+    }, 3000);
+  }
   // v5.3: kelaskan semula semua emel dengan peraturan kata kunci & domain
   if (N && P.get('mig_rules1') !== '1' && N.mailClassify) {
     P.set('mig_rules1', '1');
-    setTimeout(async () => { const r = await nAsync('mailClassify', true); if (r.ok && r.count) { toast(`🏷 ${r.count} emel dikelaskan semula ikut kata kunci & domain`, 4000); loadMails(); if (TAB === 'emel') render(); syncMailBox(); } }, 3000);
+    setTimeout(async () => { const r = await nAsync('mailClassify', true); if (r.ok && r.count) { toast(`🏷 ${r.count} emel dikelaskan semula ikut kata kunci & domain`, 4000); loadMails(true); if (TAB === 'emel') render(); syncMailBox(); } }, 3000);
   }
   // v5.2: imbas semua folder emel masuk (bukan INBOX sahaja) + rekod lampiran
   if (N && P.get('mig_allfolders') !== '1') {
