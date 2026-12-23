@@ -1637,7 +1637,20 @@ function init() {
   sync();
   setTimeout(maybeAutoScan, 4000);
   // v5.19: WhatsApp automatik — kata kunci nama projek, popup sambung sekali tekan, makluman group baharu
+  // v5.20: mod automatik untuk semua (Manual -> Group kerja sekali), sambung semula pendengar WhatsApp
+  if (P.get('mig_wa_auto') !== '1') { P.set('mig_wa_auto', '1'); if (!P.get('wa_auto_mode') || P.get('wa_auto_mode') === 'manual') P.set('wa_auto_mode', 'kerja'); }
   waPushProjectKw();
+  waEnsureConnected();
+  // v5.20: analisis semula mesej WhatsApp yang disimpan dengan arahan baharu (peringatan berbilang, pindaan & pembatalan)
+  if (N && N.waMarkFresh && P.get('mig_wa_reanalyze') !== '1') {
+    P.set('mig_wa_reanalyze', '1');
+    setTimeout(async () => {
+      if (!N.waMarkFresh()) return;
+      const r = await nAsync('waAnalyze'); absorbPending(); render();
+      if (r && !r.err) toast(`💬 Mesej WhatsApp dianalisis semula · ${r.found || 0} mesyuarat dikesan`, 5000);
+    }, 12000);
+  }
+  setTimeout(() => { if (N && N.waAutoSelect && N.waAccess && N.waAccess()) { const n = N.waAutoSelect(); if (n) toast(`💬 ${n} group WhatsApp kerja dipilih automatik`, 4000); } }, 3000);
   setTimeout(() => { waSetupPopup(false); waAutoNotice(); }, 7000);
   setInterval(() => { waPushProjectKw(); waAutoNotice(); }, 5 * 60e3);
   setTimeout(checkReminders, 1200);

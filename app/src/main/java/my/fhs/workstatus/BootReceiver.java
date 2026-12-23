@@ -11,6 +11,7 @@ public class BootReceiver extends BroadcastReceiver {
         ReminderScheduler.rescheduleAll(c);
         EmailJobService.schedule(c);
         UpdateJobService.schedule(c);
+        WaListener.ensure(c);
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) {
             Prefs.put(c, "upd_installing", "");
             Notifs.info(c, 8803, "Status Kerja dikemas kini", "Kini versi " + Updater.currentName(c) + ". Semua data kekal.");

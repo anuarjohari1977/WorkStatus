@@ -238,6 +238,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        WaListener.ensure(this);
         if (web != null) web.evaluateJavascript("window.__onResume && window.__onResume()", null);
     }
 

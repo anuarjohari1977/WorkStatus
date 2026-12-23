@@ -34,7 +34,7 @@ public final class WaStore {
     private static final int MAX = 12000;
     private static final long KEEP_MS = 75L * 24 * 3600_000L;
     static final Pattern MEETING_HINT = Pattern.compile(
-            "(?i)\\b(mesyuarat|meeting|mtg|taklimat|bengkel|workshop|perbincangan|perjumpaan|jumpa|sesi|briefing|discussion|"
+            "(?i)\\b(mesyuarat|meeting|mtg|peringatan|reminder|review|pelarasan|taklimat|bengkel|workshop|perbincangan|perjumpaan|jumpa|sesi|briefing|discussion|"
                     + "teams|zoom|webex|google meet|meet\\.google|pautan|link|jemputan|invite|agenda|minit|esok|lusa|pagi|petang|"
                     + "jam|pukul|pkl|\\d{1,2}[.:]\\d{2}|\\d{1,2}\\s?(am|pm|pg|ptg)|isnin|selasa|rabu|khamis|jumaat|sabtu|ahad|"
                     + "monday|tuesday|wednesday|thursday|friday|tarikh|ditunda|dibatalkan|postpone|cancel)\\b");
@@ -221,6 +221,39 @@ public final class WaStore {
     }
 
     /** Analisis semua group dipilih yang ada mesej baharu. Pulangkan bilangan mesyuarat dikesan. */
+    /** Senarai mesyuarat dalam app (dihantar oleh UI dalam prefs wa_known) supaya Claude boleh kesan pindaan/pembatalan. */
+    static String knownMeetings(Context c) {
+        JSONArray k = Prefs.arr(c, "wa_known");
+        if (k.length() == 0) return "SENARAI MESYUARAT SEDIA ADA: (tiada)\n";
+        StringBuilder sb = new StringBuilder("SENARAI MESYUARAT SEDIA ADA (id | tarikh | masa | tajuk | tempat):\n");
+        for (int i = 0; i < k.length() && i < 60; i++) {
+            JSONObject m = k.optJSONObject(i);
+            if (m == null) continue;
+            sb.append("- ").append(m.optString("id")).append(" | ").append(m.optString("date")).append(" | ")
+                    .append(m.optString("time")).append(" | ").append(m.optString("title")).append(" | ")
+                    .append(m.optString("location")).append('\n');
+        }
+        return sb.toString();
+    }
+
+    static Set<String> knownIds(Context c) {
+        Set<String> s = new HashSet<>();
+        JSONArray k = Prefs.arr(c, "wa_known");
+        for (int i = 0; i < k.length(); i++) { JSONObject m = k.optJSONObject(i); if (m != null) s.add(m.optString("id")); }
+        return s;
+    }
+
+    /** Tandakan semua mesej disimpan sebagai belum dianalisis (untuk analisis semula dengan arahan baharu). */
+    public static synchronized int markAllFresh(Context c) {
+        JSONArray a = load(c);
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject x = a.optJSONObject(i);
+            if (x != null) try { x.put("a", 0); } catch (Exception ignored) { }
+        }
+        save(c, a);
+        return a.length();
+    }
+
     public static int analyzeAll(Context c) {
         Set<String> gs = new HashSet<>();
         JSONArray a = load(c);
@@ -283,18 +316,28 @@ public final class WaStore {
                 Set<String> ids = new HashSet<>();
                 for (String chunk : todo) {
                     String body = "Ini perbualan GROUP WHATSAPP (bukan emel). Masa setiap mesej dalam kurungan [ ]. "
-                            + "Tarikh relatif (esok, Khamis ini) dikira daripada masa mesej itu dihantar, bukan hari ini. "
-                            + "Ekstrak SEMUA mesyuarat/taklimat/perjumpaan/bengkel kerja yang disebut (termasuk yang sudah lepas, pindaan & pembatalan); "
-                            + "abaikan perbualan biasa.\n\n" + chunk;
+                            + "Tarikh relatif (esok, lusa, petang ni, pagi ni, Khamis ini) dikira daripada masa mesej itu dihantar, bukan hari ini. "
+                            + "Ekstrak SEMUA mesyuarat/taklimat/perjumpaan/bengkel/sesi/review kerja yang disebut (termasuk yang sudah lepas, pindaan & pembatalan); "
+                            + "abaikan perbualan biasa.\n"
+                            + "PERATURAN:\n"
+                            + "- Satu mesej boleh ada BEBERAPA mesyuarat (cth. 'PERINGATAN ESOK – 17 DIS' diikuti 1️⃣ ... 2️⃣ ...): pulangkan setiap satu berasingan; "
+                            + "tarikh dalam tajuk peringatan (cth. 17 DIS) terpakai kepada semua item di bawahnya.\n"
+                            + "- Masa '10.00 pg – 12.00 tgh' = 10:00–12:00; '2.00 ptg – 5.00 ptg' = 14:00–17:00. Tempat selepas 📍. Senarai ▪ = agenda (masukkan dalam notes).\n"
+                            + "- Jika mesej MEMBATALKAN mesyuarat (dibatalkan, cancel, tak jadi, ditunda tanpa tarikh baharu): cancelled=true.\n"
+                            + "- Jika mesej MEMINDA (tarikh/masa/tempat baharu) atau membatalkan mesyuarat yang ada dalam SENARAI MESYUARAT SEDIA ADA di bawah, "
+                            + "isi \"update_of\" dengan id mesyuarat itu dan berikan butiran TERKINI (tarikh/masa baharu). Jika mesyuarat baharu, update_of=\"\".\n"
+                            + "- Setiap objek mesyuarat MESTI ada medan tambahan \"update_of\".\n"
+                            + knownMeetings(c) + "\n" + chunk;
                     JSONArray ms = ClaudeClient.extractMeetings(c, "Group WhatsApp: " + gname, "WhatsApp", "", body);
                     String preview = chatHtml(gname, chunk);
                     for (int i = 0; i < ms.length(); i++) {
                         JSONObject mt = ms.getJSONObject(i);
+                        String upd = mt.optString("update_of", "").trim();
                         mt.put("email_ref", "wa:" + gnorm);
                         mt.put("email_subject", "WhatsApp: " + gname);
                         mt.put("email_from", "WhatsApp");
                         mt.put("wa_group", gname);
-                        mt.put("id", ReminderScheduler.emailMeetingId(mt));
+                        mt.put("id", !upd.isEmpty() && knownIds(c).contains(upd) ? upd : ReminderScheduler.emailMeetingId(mt));
                         if (!ids.add(mt.optString("id"))) continue;
                         EmailStore.save(c, mt.optString("id"), "html", preview);
                         outFound.put(mt);

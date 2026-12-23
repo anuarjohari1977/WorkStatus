@@ -1,6 +1,11 @@
 package my.fhs.workstatus;
 
 import android.app.Notification;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.service.notification.NotificationListenerService;
@@ -18,12 +23,44 @@ public class WaListener extends NotificationListenerService {
     @Override
     public void onListenerConnected() {
         instance = this;
+        Prefs.put(this, "wa_conn", String.valueOf(System.currentTimeMillis()));
         new Thread(this::scanActive).start();
     }
 
     @Override
     public void onListenerDisconnected() {
         instance = null;
+        // minta sistem sambung semula (berlaku selepas app dikemas kini / dibunuh sistem)
+        try { requestRebind(new ComponentName(this, WaListener.class)); } catch (Throwable ignored) { }
+    }
+
+    /** Akses notifikasi diberi (dalam Tetapan Android)? */
+    static boolean hasAccess(Context c) {
+        String s = android.provider.Settings.Secure.getString(c.getContentResolver(), "enabled_notification_listeners");
+        return s != null && s.contains(c.getPackageName());
+    }
+
+    /**
+     * Pastikan pendengar WhatsApp sedang berjalan. Jika akses diberi tetapi pendengar terputus
+     * (biasa selepas kemas kini app), sambung semula secara automatik — tanpa pengguna buka tetapan.
+     */
+    public static void ensure(Context ctx) {
+        final Context c = ctx.getApplicationContext();
+        try {
+            if (!hasAccess(c) || instance != null) return;
+            final ComponentName cn = new ComponentName(c, WaListener.class);
+            requestRebind(cn);
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                try {
+                    if (instance != null) return;
+                    // cara kedua: matikan & hidupkan semula komponen -> sistem bind semula pendengar
+                    PackageManager pm = c.getPackageManager();
+                    pm.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+                    pm.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+                    requestRebind(cn);
+                } catch (Throwable ignored) { }
+            }, 2500);
+        } catch (Throwable ignored) { }
     }
 
     /** Baca semua notifikasi WhatsApp yang masih ada dalam bar notifikasi (mesej belum dibaca). */
@@ -44,6 +81,7 @@ public class WaListener extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         try {
             if (sbn == null || !isWa(sbn.getPackageName())) return;
+            Prefs.put(this, "wa_ping", String.valueOf(System.currentTimeMillis()));
             Notification n = sbn.getNotification();
             if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
             Bundle x = n.extras;

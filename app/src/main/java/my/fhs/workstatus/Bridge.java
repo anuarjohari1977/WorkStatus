@@ -442,6 +442,9 @@ public class Bridge {
         JSONObject r = new JSONObject();
         try {
             r.put("access", waAccess());
+            r.put("connected", WaListener.instance != null);
+            r.put("conn", Prefs.get(act, "wa_conn", ""));
+            r.put("ping", Prefs.get(act, "wa_ping", ""));
             r.put("seen", new JSONObject(Prefs.get(act, "wa_seen", "{}")));
             r.put("groups", Prefs.arr(act, "wa_groups"));
             JSONArray m = WaStore.load(act), recent = new JSONArray();
@@ -464,6 +467,18 @@ public class Bridge {
             r.put("found", Prefs.get(act, "wa_found", "0"));
         } catch (Exception ignored) { }
         return r.toString();
+    }
+
+    @JavascriptInterface
+    public int waMarkFresh() {
+        return WaStore.markAllFresh(act);
+    }
+
+    /** Sambung semula pendengar WhatsApp jika terputus. Pulangkan true jika sudah bersambung. */
+    @JavascriptInterface
+    public boolean waRebind() {
+        WaListener.ensure(act);
+        return WaListener.instance != null;
     }
 
     /** Pilih group automatik daripada group yang pernah dilihat (selepas mod / kata kunci ditukar). */

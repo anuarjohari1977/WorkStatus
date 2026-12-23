@@ -83,7 +83,7 @@ public final class ClaudeClient {
                 + "Jika bukan mesyuarat, balas {\"is_meeting\": false, \"meetings\": []}.\n\n"
                 + "SUBJEK: " + subject + "\nDARIPADA: " + from + "\nTARIKH EMEL: " + date + "\n\nKANDUNGAN:\n" + body;
 
-        String out = complete(c, system, user, 1200);
+        String out = complete(c, system, user, 2500);
         int a = out.indexOf('{');
         int b = out.lastIndexOf('}');
         if (a < 0 || b <= a) return new JSONArray();

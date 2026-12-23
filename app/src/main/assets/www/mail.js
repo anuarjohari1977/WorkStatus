@@ -610,7 +610,35 @@ function bindMailSettings(sh) {
 const WA_DEFAULT_KW = 'ifos, jps, fhsb, faradisse, kpm, moe, pmo, management, projek, project, team, internal, drc, rtu, infra, deployment, mesyuarat, meeting, teknikal, technical, operasi, ops, helpdesk, isd, eco-i, ecoi';
 
 /* WhatsApp automatik: hantar nama projek sebagai kata kunci, popup sambung sekali tekan, makluman group baharu */
+function waStatusLine(w) {
+  const t = v => v ? new Date(+v).toLocaleString('ms-MY', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '-';
+  if (!w.access) return `<div class="actions"><span class="status-err">✗ WhatsApp belum disambung</span><button class="btn" id="s_waacc">Sambung WhatsApp</button></div>
+    <div class="note">Tekan butang → pilih <b>Status Kerja</b> → <b>Benarkan</b> → kembali. Jika butang kelabu (Android 13+): ⚙ Maklumat app → ⋮ → <b>Benarkan tetapan terhad</b>.</div><div class="actions"><button class="btn ghost" id="s_wainfo">Maklumat app</button></div>`;
+  if (w.connected === false) return `<div class="actions"><span class="status-err" id="s_waconn">⟳ Menyambung semula WhatsApp…</span></div>`;
+  return `<div class="actions"><span class="status-ok">✓ WhatsApp disambung · automatik</span><small style="opacity:.7;margin-left:8px">notifikasi WhatsApp terakhir: ${t(w.ping)}</small></div>`;
+}
+function waPushKnownMeetings() {
+  try {
+    const from = addDays(todayISO(), -7), to = addDays(todayISO(), 90);
+    const k = meetings().filter(m => !m.deleted && m.start_date >= from && m.start_date <= to)
+      .sort((a, b) => (a.start_date + (a.meeting_time || '')).localeCompare(b.start_date + (b.meeting_time || '')))
+      .slice(0, 60).map(m => ({ id: m.id, date: m.start_date, time: m.meeting_time || '', title: m.title || '', location: m.location || '' }));
+    P.set('wa_known', JSON.stringify(k));
+  } catch (e) { }
+}
+/* Pendengar WhatsApp terputus (biasa selepas kemas kini app) -> sambung semula sendiri */
+function waEnsureConnected() {
+  if (!(N && N.waRebind && N.waAccess && N.waAccess())) return;
+  if (N.waRebind()) return;
+  setTimeout(() => {
+    const ok = N.waRebind();
+    const el = document.querySelector('#s_waconn');
+    if (el) { el.className = ok ? 'status-ok' : 'status-err'; el.innerHTML = ok ? '✓ WhatsApp disambung · automatik' : '⚠ Tidak dapat sambung semula — buka <a href="#" id="s_waacc2">Akses notifikasi</a>, matikan & hidupkan Status Kerja'; const a = document.querySelector('#s_waacc2'); if (a) a.onclick = e => { e.preventDefault(); N.openWaAccess(); }; }
+    if (ok) toast('✓ WhatsApp disambung semula', 2500);
+  }, 4000);
+}
 function waPushProjectKw() {
+  waPushKnownMeetings();
   try {
     const names = [...new Set([...tasks().map(t => t.project), ...meetings().map(m => m.project)].filter(x => x && String(x).trim().length >= 3))];
     P.set('wa_proj_kw', JSON.stringify(names));
@@ -648,7 +676,7 @@ function waSetupPopup(force) {
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  setTimeout(() => { waSetupPopup(false); waAutoNotice(); }, 600);
+  setTimeout(() => { waEnsureConnected(); waSetupPopup(false); waAutoNotice(); absorbPending(); }, 600);
 });
 
 function waState() { try { return N && N.waStatus ? JSON.parse(N.waStatus()) : { access: false, seen: {}, groups: [] }; } catch (e) { return { access: false, seen: {}, groups: [] }; } }
@@ -660,9 +688,8 @@ function waSettingsHtml() {
   return `
     <h3>💬 WHATSAPP · MESYUARAT DARIPADA GROUP</h3>
     <div class="note">App membaca <b>notifikasi WhatsApp</b> dan hanya menyimpan mesej daripada <b>group yang anda pilih</b> di bawah. Claude mengesan mesyuarat (tarikh, masa, tempat, agenda) dan memaparnya di tab Projek, bahagian <b>💬 DARIPADA WHATSAPP</b>. Sembang peribadi & group lain diabaikan.</div>
-    <div class="actions"><span class="${w.access ? 'status-ok' : 'status-err'}">${w.access ? '✓ Akses notifikasi diberi' : '✗ Akses notifikasi belum diberi'}</span>
-      <button class="btn ${w.access ? 'ghost' : ''}" id="s_waacc">${w.access ? 'Tetapan akses' : 'Beri akses notifikasi'}</button></div>
-    ${!w.access ? '<div class="note">Pada skrin Android: pilih <b>Status Kerja · WhatsApp</b> → Benarkan. Jika butang kelabu (Android 13+): ⚙ Maklumat app → ⋮ → <b>Benarkan tetapan terhad</b>, kemudian cuba semula.</div><div class="actions"><button class="btn ghost" id="s_wainfo">Maklumat app</button></div>' : ''}
+    ${waStatusLine(w)}
+    <details class="wadv"><summary>⚙ Tetapan lanjutan WhatsApp</summary>
     <div class="fld"><label>⚡ Pilih group secara automatik</label>
       <select id="s_wamode">
         <option value="kerja" ${(P.get('wa_auto_mode') || 'kerja') === 'kerja' ? 'selected' : ''}>Group kerja sahaja (nama padan kata kunci / nama projek)</option>
@@ -673,7 +700,7 @@ function waSettingsHtml() {
       <input id="s_wakw" value="${esc(P.get('wa_auto_kw') || WA_DEFAULT_KW)}"></div>
     <div class="note">Group baharu yang muncul dalam notifikasi ditanda <b>sendiri</b> ikut pilihan di atas. Nyahtanda group untuk berhenti membacanya — ia tidak akan ditanda semula.</div>
     <div class="fld"><label>Group yang dibaca (${sel.length} dipilih)</label>
-      <div class="wagroups">${names.length ? names.map(g => { const pg = Object.entries(w.per || {}).find(([k]) => k.trim().toLowerCase() === g.trim().toLowerCase()); const st = pg ? ` <small class="wacnt">${pg[1].n} mesej · terkini ${new Date(pg[1].last).toLocaleString('ms-MY', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small>` : (isSel(g) ? ' <small class="wacnt none">belum ada mesej disimpan</small>' : ''); return `<label class="toggle"><input type="checkbox" data-wag="${esc(g)}" ${isSel(g) ? 'checked' : ''}> ${esc(g)}${st}</label>`; }).join('') : '<div class="note">Belum ada group dikesan. Selepas akses diberi, nama group akan muncul di sini apabila ada mesej baharu dalam group itu.</div>'}</div></div>
+      <div class="wagroups">${names.length ? names.map(g => { const pg = Object.entries(w.per || {}).find(([k]) => k.trim().toLowerCase() === g.trim().toLowerCase()); const st = pg ? ` <small class="wacnt">${pg[1].n} mesej · terkini ${new Date(pg[1].last).toLocaleString('ms-MY', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small>` : (isSel(g) ? ' <small class="wacnt none">belum ada mesej — group dibisukan? Nyahbisu dalam WhatsApp</small>' : ''); return `<label class="toggle"><input type="checkbox" data-wag="${esc(g)}" ${isSel(g) ? 'checked' : ''}> ${esc(g)}${st}</label>`; }).join('') : '<div class="note">Belum ada group dikesan. Selepas akses diberi, nama group akan muncul di sini apabila ada mesej baharu dalam group itu.</div>'}</div></div>
     <div class="fld"><label>Tambah nama group secara manual (tepat seperti dalam WhatsApp)</label><input id="s_waadd" placeholder="cth. IFOS 2.0 PMO"></div>
     <div class="note wahist"><b>📥 Mesej 60 hari lepas</b> — Android tidak membenarkan app lain membaca sejarah WhatsApp; notifikasi hanya memberi mesej <b>baharu</b>. Untuk mesej lama, eksport setiap group:<br>
       1. WhatsApp → buka group → ⋮ → <b>Lagi</b> → <b>Eksport sembang</b> → <b>Tanpa media</b><br>
@@ -681,6 +708,7 @@ function waSettingsHtml() {
       Mesej 60 hari terakhir diimport & Claude mengesan semua mesyuarat di dalamnya.</div>
     <div class="actions"><label class="btn" for="s_wafile">📥 Import fail eksport sembang (.txt / .zip)</label><input type="file" id="s_wafile" accept=".txt,.zip,text/plain,application/zip" multiple hidden><span id="s_wafst"></span></div>
     <div class="note">⚠ Group yang di-<b>mute</b> tidak menghantar notifikasi — buka group dalam WhatsApp → nama group → Notifikasi → nyahbisu. Mesej yang masih ada dalam bar notifikasi dibaca bila anda tekan <b>Analisis mesej sekarang</b>.</div>
+    </details>
     <div class="actions"><button class="btn" id="s_waan">Analisis mesej sekarang</button><span id="s_wast">${w.count ? ` ${w.count} mesej disimpan · ${w.found || 0} mesyuarat dikesan` : ''}${w.err ? ` <span class="status-err">${esc(w.err)}</span>` : ''}</span></div>`;
 }
 function bindWaSettings(sh) {
@@ -709,6 +737,7 @@ function bindWaSettings(sh) {
   if (g('#s_wakw')) g('#s_wakw').onchange = e => { P.set('wa_auto_kw', e.target.value.trim()); reauto(); };
   if (g('#s_waadd')) g('#s_waadd').onchange = save;
   if (g('#s_waacc')) g('#s_waacc').onclick = () => N && N.openWaAccess();
+  if (g('#s_waconn')) waEnsureConnected();
   if (g('#s_wainfo')) g('#s_wainfo').onclick = () => N && N.openAppInfo();
   if (g('#s_wafile')) g('#s_wafile').onchange = async e => {
     const files = [...e.target.files]; const st = g('#s_wafst'); let tot = 0, found = 0, errs = [];
