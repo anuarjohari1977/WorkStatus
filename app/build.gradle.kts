@@ -35,7 +35,7 @@ android {
         targetSdk = 34
         // CI menetapkan VERSION_CODE (1000 + nombor binaan) supaya setiap binaan lebih baharu
         versionCode = (System.getenv("VERSION_CODE") ?: "101").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "5.20"
+        versionName = System.getenv("VERSION_NAME") ?: "5.21"
     }
 
     signingConfigs {

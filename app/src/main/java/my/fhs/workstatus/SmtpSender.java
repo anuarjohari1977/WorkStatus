@@ -62,6 +62,38 @@ public final class SmtpSender {
         return Base64.getMimeEncoder(76, "\r\n".getBytes(StandardCharsets.US_ASCII)).encodeToString(b);
     }
 
+    /** Tandatangan lalai (boleh diubah di Tetapan → mail_sig). */
+    static final String DEFAULT_SIG = "KHAIRUL ANUAR JOHARI\nTECHNICAL DIRECTOR\nDEVOPS AND IT SECURITY\nFARADISSE HIGH SDN BHD\n"
+            + "Phone: +6.018.374.6912\nvir.card: https://fhsbatwork.com.my/anuarjohari";
+
+    static String signature(Context c) {
+        return Prefs.get(c, "mail_sig", DEFAULT_SIG).replace("\r\n", "\n").trim();
+    }
+
+    private static String linkify(String escaped) {
+        return escaped.replaceAll("(https?://[^\\s<]+)", "<a href=\"$1\" style=\"color:#1a5fb4\">$1</a>");
+    }
+
+    /**
+     * Tandatangan HTML di atas banner:
+     * baris 1–2 tebal; baris 3–4 tebal & 5% lebih kecil; baris 5 dan seterusnya biasa.
+     */
+    static String signatureHtml(Context c) {
+        String sig = signature(c);
+        if (sig.isEmpty()) return "";
+        StringBuilder h = new StringBuilder("<div style=\"margin-top:18px;font-family:Arial,Helvetica,sans-serif;color:#222;line-height:1.45\">");
+        String[] lines = sig.split("\n");
+        for (int i = 0; i < lines.length; i++) {
+            String ln = lines[i].trim();
+            if (ln.isEmpty()) continue;
+            String style = i < 2 ? "font-weight:bold;font-size:14px"
+                    : i < 4 ? "font-weight:bold;font-size:13.3px"
+                    : "font-weight:normal;font-size:14px";
+            h.append("<div style=\"").append(style).append("\">").append(linkify(esc(ln))).append("</div>");
+        }
+        return h.append("</div>").toString();
+    }
+
     static byte[] footer(Context c) {
         try (InputStream in = c.getAssets().open("www/footer_fhsb.jpg")) {
             ByteArrayOutputStream b = new ByteArrayOutputStream();
@@ -86,6 +118,7 @@ public final class SmtpSender {
 
         StringBuilder html = new StringBuilder("<html><body style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222\">");
         for (String para : body.split("\n\n")) html.append("<p style=\"margin:0 0 12px\">").append(esc(para).replace("\n", "<br>")).append("</p>");
+        html.append(signatureHtml(c));
         if (img != null) {
             html.append("<div style=\"margin-top:18px\"><img src=\"cid:footer_fhsb\" alt=\"Faradisse High Sdn Bhd\" width=\"600\" style=\"max-width:100%;height:auto;display:block\"></div>");
         }
@@ -96,7 +129,8 @@ public final class SmtpSender {
                     .append(esc(quote.length() > 20000 ? quote.substring(0, 20000) + "…" : quote)).append("</blockquote></div>");
         }
         html.append("</body></html>");
-        String plain = body + (quote.isEmpty() ? "" : "\n\n" + qh + "\n> " + quote.replace("\n", "\n> "));
+        String sigTxt = signature(c);
+        String plain = body + (sigTxt.isEmpty() ? "" : "\n\n" + sigTxt) + (quote.isEmpty() ? "" : "\n\n" + qh + "\n> " + quote.replace("\n", "\n> "));
 
         String msgId = "<" + UUID.randomUUID() + "@statuskerja.fhsb>";
         String date = new SimpleDateFormat("EEE, d MMM yyyy HH:mm:ss Z", Locale.ENGLISH).format(new Date());

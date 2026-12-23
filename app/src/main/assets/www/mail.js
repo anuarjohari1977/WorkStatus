@@ -305,6 +305,7 @@ function mountComposer(box, m, mode, keep) {
       <div class="fld"><label>Kandungan emel <small>(boleh diedit)</small></label>
         <div class="airow"><textarea id="c_body" class="cbody" placeholder="Tulis sendiri di sini, atau guna Claude di atas…"></textarea>
           <button type="button" class="micround" id="c_bodymic" title="Dikte terus ke kandungan">🎤</button></div></div>
+      <div class="sigprev">${sigHtml()}</div>
       <label class="toggle"><input type="checkbox" id="c_footer" ${P.get('mail_footer') === '0' ? '' : 'checked'}> Sertakan banner FHSB di footer</label>
       <img class="footprev" id="c_footimg" src="footer_fhsb.jpg" alt="Footer FHSB">
       <div class="status-err" id="c_err"></div>
@@ -346,8 +347,8 @@ function composerSystem() {
   return `Anda menulis emel kerja bagi pihak ${name || 'pengguna'}${title ? ' (' + title + ')' : ''} di Faradisse High Sdn Bhd (FHSB). ` +
     'Tulis dalam bahasa yang sama dengan emel asal (Bahasa Melayu formal atau English profesional) kecuali diarah lain. ' +
     'Balas HANYA kandungan emel (teks biasa, tanpa markdown, tanpa subjek kecuali diminta), mula dengan sapaan sesuai, ' +
-    `akhiri dengan penutup dan tandatangan:\n${name || '[Nama]'}${title ? '\n' + title : ''}\nFaradisse High Sdn Bhd\n` +
-    'Jangan reka fakta, tarikh atau komitmen yang tidak diberi dalam arahan. Banner syarikat akan ditambah secara automatik — jangan tulis alamat/telefon syarikat.';
+    'akhiri dengan ayat penutup sahaja (cth. "Sekian, terima kasih." / "Thank you."). JANGAN tulis nama, jawatan, syarikat atau telefon — ' +
+    'tandatangan penuh dan banner syarikat ditambah secara automatik. Jangan reka fakta, tarikh atau komitmen yang tidak diberi dalam arahan.';
 }
 function composerPrompt(m, mode, ins, to) {
   if (mode === 'new') return `Tulis EMEL BARU kepada: ${to || '(penerima)'}.\nBaris pertama: "SUBJEK: <subjek ringkas>", kemudian baris kosong, kemudian kandungan.\nARAHAN: ${ins}`;
@@ -531,6 +532,9 @@ function mailSettingsHtml() {
     <div class="g3"><div class="fld"><label>Server SMTP</label><input id="s_shost" value="${v('smtp_host')}" placeholder="(sama seperti IMAP)"></div>
       <div class="fld"><label>Port</label><select id="s_sport">${['465', '587'].map(p => `<option ${(P.get('smtp_port') || '465') === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
       <div class="fld"><label>Kata laluan SMTP</label><input id="s_spass" type="password" value="${v('smtp_pass')}" placeholder="(sama seperti IMAP)"></div></div>
+    <div class="fld"><label>Tandatangan di footer (di atas banner) <small>— baris 1–2 tebal · baris 3–4 tebal &amp; kecil 5% · baris 5+ biasa</small></label>
+      <textarea id="s_msig" rows="6">${esc(mailSig())}</textarea></div>
+    <div class="sigprev" id="s_msigprev">${sigHtml()}</div>
     <label class="toggle"><input type="checkbox" id="s_mfoot" ${P.get('mail_footer') === '0' ? '' : 'checked'}> Letak banner FHSB di footer setiap emel yang dihantar</label>
     <img class="footprev" src="footer_fhsb.jpg" alt="Footer FHSB">
     <div class="note">Emel dihantar dari akaun IMAP di atas (${esc(P.get('imap_user') || '—')}) dan salinan disimpan dalam folder <b>Sent</b>. Emel hanya dihantar apabila anda tekan <b>SEND EMAIL</b> atau sebut "SEND EMAIL" (dengan kiraan 5 saat untuk batal).</div>
@@ -576,10 +580,12 @@ function mailSettingsHtml() {
 }
 function bindMailSettings(sh) {
   const g = id => sh.querySelector(id);
+  if (g('#s_msig')) g('#s_msig').oninput = e => { const p = g('#s_msigprev'); if (p) p.innerHTML = sigHtml(e.target.value); };
   const save = () => {
     P.set('mail_name', g('#s_mname').value.trim()); P.set('mail_title', g('#s_mtitle').value.trim());
     P.set('smtp_host', g('#s_shost').value.trim()); P.set('smtp_port', g('#s_sport').value); P.set('smtp_pass', g('#s_spass').value);
     P.set('mail_footer', g('#s_mfoot').checked ? '1' : '0');
+    if (g('#s_msig')) P.set('mail_sig', g('#s_msig').value.replace(/\r\n/g, '\n').trim() || ' ');
     P.set('mailbox_url', g('#s_mbox').value.trim()); P.set('mailbox_pass', g('#s_mboxp').value);
     P.set('scam_auto', g('#s_scam').checked ? '1' : '0'); P.set('scam_whitelist', g('#s_scamwl').value.trim());
     P.set('voice_lang', g('#s_vlang').value); P.set('wake_phrase', g('#s_wphrase').value.trim() || 'status kerja');
@@ -678,6 +684,17 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   setTimeout(() => { waEnsureConnected(); waSetupPopup(false); waAutoNotice(); absorbPending(); }, 600);
 });
+
+/* Tandatangan emel: baris 1–2 tebal, 3–4 tebal & 5% lebih kecil, 5+ biasa (sama seperti emel dihantar) */
+const DEFAULT_SIG = 'KHAIRUL ANUAR JOHARI\nTECHNICAL DIRECTOR\nDEVOPS AND IT SECURITY\nFARADISSE HIGH SDN BHD\nPhone: +6.018.374.6912\nvir.card: https://fhsbatwork.com.my/anuarjohari';
+function mailSig() { const v = P.get('mail_sig'); return (v === '' || v == null) ? DEFAULT_SIG : v; }
+function sigHtml(text) {
+  const lines = String(text == null ? mailSig() : text).replace(/\r\n/g, '\n').split('\n').map(s => s.trim()).filter(Boolean);
+  return lines.map((ln, i) => {
+    const st = i < 2 ? 'font-weight:700;font-size:1em' : i < 4 ? 'font-weight:700;font-size:.95em' : 'font-weight:400;font-size:1em';
+    return `<div style="${st}">${esc(ln).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')}</div>`;
+  }).join('');
+}
 
 function waState() { try { return N && N.waStatus ? JSON.parse(N.waStatus()) : { access: false, seen: {}, groups: [] }; } catch (e) { return { access: false, seen: {}, groups: [] }; } }
 function waSettingsHtml() {
