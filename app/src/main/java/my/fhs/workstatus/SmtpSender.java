@@ -86,12 +86,28 @@ public final class SmtpSender {
         for (int i = 0; i < lines.length; i++) {
             String ln = lines[i].trim();
             if (ln.isEmpty()) continue;
-            String style = i < 2 ? "font-weight:bold;font-size:14px"
+            String style = i == 0 ? "font-family:Arial,Helvetica,sans-serif;font-weight:bold;font-size:15.4px"
+                    : i < 2 ? "font-weight:bold;font-size:14px"
                     : i < 4 ? "font-weight:bold;font-size:13.3px"
                     : "font-weight:normal;font-size:14px";
             h.append("<div style=\"").append(style).append("\">").append(linkify(esc(ln))).append("</div>");
         }
         return h.append("</div>").toString();
+    }
+
+    /** Penafian di bawah banner: font kecil, kelabu; "CONFIDENTIAL & PRIVILEGED" dan "Faradisse High Sdn Bhd" tebal. */
+    static final String DISC_P2 = "This e-mail and any attachments are CONFIDENTIAL, may contain legally privileged information, and are intended solely for the named recipient(s). If you are not the intended recipient, any use, copying, disclosure, distribution, forwarding or action taken in reliance on its contents is strictly prohibited and may be unlawful. Please notify the sender immediately and permanently delete this e-mail, including all copies, from your system.";
+    static final String DISC_P3 = "(FHSB) accepts no liability for any damage, loss or consequence arising from the receipt or use of this e-mail, including any virus or malicious software. Recipients are responsible for carrying out their own security checks. Any views or opinions expressed are those of the sender and do not necessarily represent FHSB's official position unless expressly stated and authorised by the company. This e-mail does not constitute a binding contract or commitment unless confirmed in writing by an authorised representative of FHSB.";
+
+    static String disclaimerHtml() {
+        String p = "margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.4;color:#8a8a8a";
+        return "<div style=\"margin-top:14px\">"
+                + "<p style=\"" + p + "\"><b>CONFIDENTIAL &amp; PRIVILEGED.</b><br>" + esc(DISC_P2) + "</p>"
+                + "<p style=\"" + p + "\"><b>Faradisse High Sdn Bhd</b> " + esc(DISC_P3) + "</p></div>";
+    }
+
+    static String disclaimerText() {
+        return "CONFIDENTIAL & PRIVILEGED.\n" + DISC_P2 + "\n\nFaradisse High Sdn Bhd " + DISC_P3;
     }
 
     static byte[] footer(Context c) {
@@ -122,6 +138,7 @@ public final class SmtpSender {
         if (img != null) {
             html.append("<div style=\"margin-top:18px\"><img src=\"cid:footer_fhsb\" alt=\"Faradisse High Sdn Bhd\" width=\"600\" style=\"max-width:100%;height:auto;display:block\"></div>");
         }
+        html.append(disclaimerHtml());
         if (!quote.isEmpty()) {
             html.append("<div style=\"margin-top:18px;border-top:1px solid #ccc;padding-top:10px;color:#555\">")
                     .append("<div style=\"font-size:12px;margin-bottom:6px\">").append(esc(qh)).append("</div>")
@@ -130,7 +147,7 @@ public final class SmtpSender {
         }
         html.append("</body></html>");
         String sigTxt = signature(c);
-        String plain = body + (sigTxt.isEmpty() ? "" : "\n\n" + sigTxt) + (quote.isEmpty() ? "" : "\n\n" + qh + "\n> " + quote.replace("\n", "\n> "));
+        String plain = body + (sigTxt.isEmpty() ? "" : "\n\n" + sigTxt) + "\n\n" + disclaimerText() + (quote.isEmpty() ? "" : "\n\n" + qh + "\n> " + quote.replace("\n", "\n> "));
 
         String msgId = "<" + UUID.randomUUID() + "@statuskerja.fhsb>";
         String date = new SimpleDateFormat("EEE, d MMM yyyy HH:mm:ss Z", Locale.ENGLISH).format(new Date());

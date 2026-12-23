@@ -308,6 +308,7 @@ function mountComposer(box, m, mode, keep) {
       <div class="sigprev">${sigHtml()}</div>
       <label class="toggle"><input type="checkbox" id="c_footer" ${P.get('mail_footer') === '0' ? '' : 'checked'}> Sertakan banner FHSB di footer</label>
       <img class="footprev" id="c_footimg" src="footer_fhsb.jpg" alt="Footer FHSB">
+      <div class="discprev">${DISC_HTML}</div>
       <div class="status-err" id="c_err"></div>
       <div class="sendrow"><span class="hint">Hantar hanya bila anda tekan butang atau sebut <b>"SEND EMAIL"</b>.</span><button type="button" class="btn sendbtn" id="c_send">📤 SEND EMAIL</button></div>
     </div>`;
@@ -537,6 +538,7 @@ function mailSettingsHtml() {
     <div class="sigprev" id="s_msigprev">${sigHtml()}</div>
     <label class="toggle"><input type="checkbox" id="s_mfoot" ${P.get('mail_footer') === '0' ? '' : 'checked'}> Letak banner FHSB di footer setiap emel yang dihantar</label>
     <img class="footprev" src="footer_fhsb.jpg" alt="Footer FHSB">
+    <div class="discprev">${DISC_HTML}</div>
     <div class="note">Emel dihantar dari akaun IMAP di atas (${esc(P.get('imap_user') || '—')}) dan salinan disimpan dalam folder <b>Sent</b>. Emel hanya dihantar apabila anda tekan <b>SEND EMAIL</b> atau sebut "SEND EMAIL" (dengan kiraan 5 saat untuk batal).</div>
 
     <h3>KUMPULAN EMEL (CLAUDE)</h3>
@@ -688,10 +690,11 @@ document.addEventListener('visibilitychange', () => {
 /* Tandatangan emel: baris 1–2 tebal, 3–4 tebal & 5% lebih kecil, 5+ biasa (sama seperti emel dihantar) */
 const DEFAULT_SIG = 'KHAIRUL ANUAR JOHARI\nTECHNICAL DIRECTOR\nDEVOPS AND IT SECURITY\nFARADISSE HIGH SDN BHD\nPhone: +6.018.374.6912\nvir.card: https://fhsbatwork.com.my/anuarjohari';
 function mailSig() { const v = P.get('mail_sig'); return (v === '' || v == null) ? DEFAULT_SIG : v; }
+const DISC_HTML = '<p><b>CONFIDENTIAL &amp; PRIVILEGED.</b><br>This e-mail and any attachments are CONFIDENTIAL, may contain legally privileged information, and are intended solely for the named recipient(s). If you are not the intended recipient, any use, copying, disclosure, distribution, forwarding or action taken in reliance on its contents is strictly prohibited and may be unlawful. Please notify the sender immediately and permanently delete this e-mail, including all copies, from your system.</p><p><b>Faradisse High Sdn Bhd</b> (FHSB) accepts no liability for any damage, loss or consequence arising from the receipt or use of this e-mail, including any virus or malicious software. Recipients are responsible for carrying out their own security checks. Any views or opinions expressed are those of the sender and do not necessarily represent FHSB\'s official position unless expressly stated and authorised by the company. This e-mail does not constitute a binding contract or commitment unless confirmed in writing by an authorised representative of FHSB.</p>';
 function sigHtml(text) {
   const lines = String(text == null ? mailSig() : text).replace(/\r\n/g, '\n').split('\n').map(s => s.trim()).filter(Boolean);
   return lines.map((ln, i) => {
-    const st = i < 2 ? 'font-weight:700;font-size:1em' : i < 4 ? 'font-weight:700;font-size:.95em' : 'font-weight:400;font-size:1em';
+    const st = i === 0 ? 'font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:1.1em' : i < 2 ? 'font-weight:700;font-size:1em' : i < 4 ? 'font-weight:700;font-size:.95em' : 'font-weight:400;font-size:1em';
     return `<div style="${st}">${esc(ln).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')}</div>`;
   }).join('');
 }
