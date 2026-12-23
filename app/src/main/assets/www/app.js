@@ -1385,7 +1385,9 @@ function openSettings() {
   const lastScan = +P.get('imap_last_scan') || 0, scanErr = P.get('imap_last_error');
   const exact = N ? N.canExactAlarm() : true, notif = N ? N.notificationsEnabled() : true;
   openSheet('TETAPAN', `
-    <h3 style="border:0;padding:0;margin-top:0">DATABASE CSV · NEXTCLOUD</h3>
+    <h3 style="border:0;padding:0;margin-top:0">TEMA</h3>
+    <div class="themepick">${Object.entries(THEMES).map(([k, t]) => `<button type="button" data-theme-pick="${k}" class="${(P.get('theme') || 'neon') === k ? 'on' : ''}"><div class="tp ${k}"></div><span class="tn">${t.name}</span></button>`).join('')}</div>
+    <h3>DATABASE CSV · NEXTCLOUD</h3>
     <div class="fld"><label>Link share</label><input id="s_url" value="${esc(cfg().url)}"></div>
     <div class="g2"><div class="fld"><label>Kata laluan share (jika ada)</label><input id="s_pass" type="password" value="${v('cloud_pass')}"></div>
       <div class="fld"><label>Nama fail</label><input id="s_file" value="${esc(cfg().file)}"></div></div>
@@ -1465,6 +1467,11 @@ function openSettings() {
       const ex = sh.querySelector('#s_exact'); if (ex) ex.onclick = () => nCall('openExactAlarmSettings');
       sh.querySelector('#s_tpop').onclick = () => { close(); showReminder({ key: 'test|' + Date.now(), id: '', kind: '1D', title: 'Contoh: Mesyuarat Penyelarasan Projek', location: 'Bilik Mesyuarat Utama', at: Date.now() + 864e5 }); };
       sh.querySelector('#s_tnat').onclick = () => { if (N) { N.testReminder(); toast('Notifikasi ujian dihantar'); } };
+      sh.querySelectorAll('[data-theme-pick]').forEach(b => b.onclick = () => {
+        P.set('theme', b.dataset.themePick); applyTheme(b.dataset.themePick);
+        sh.querySelectorAll('[data-theme-pick]').forEach(x => x.classList.toggle('on', x === b));
+        toast(b.dataset.themePick === 'spy' ? 'Tema Ejen Risikan diaktifkan' : 'Tema Neon Siber diaktifkan');
+      });
       const saveMail = bindMailSettings(sh);
       bindWaSettings(sh);
       sh.querySelector('#s_save').onclick = () => { saveAll(); saveCal(); saveMail(); close(); toast('Tetapan disimpan'); sync(); };
@@ -1567,7 +1574,17 @@ window.__onIntent = () => {
   consumePendingVoice();
   const lm = N.consumeLaunch(); if (lm) { const m = DB.find(x => x.id === lm && !x.deleted); if (m) { TAB = m.type === 'meeting' || !isDone(m) ? 'projek' : 'siap'; render(); m.type === 'meeting' ? openMeetingEditor(m) : openTaskEditor(m); } }
 };
+/* ---------- TEMA: neon (asal) / spy (ejen risikan) ---------- */
+const THEMES = { neon: { name: 'Neon Siber (asal)', bar: '#070B16', nav: '#0D1428' }, spy: { name: 'Ejen Risikan (Spy)', bar: '#080907', nav: '#0A0B08' } };
+function applyTheme(t) {
+  t = THEMES[t] ? t : 'neon';
+  document.documentElement.dataset.theme = t;
+  if (N && N.setBarColors) N.setBarColors(THEMES[t].bar, THEMES[t].nav);
+}
 function init() {
+  // v5.17: tema baharu Ejen Risikan diaktifkan sekali (boleh ditukar di Tetapan → TEMA)
+  if (P.get('mig_theme_spy') !== '1') { P.set('mig_theme_spy', '1'); if (!P.get('theme')) P.set('theme', 'spy'); }
+  applyTheme(P.get('theme'));
   loadLocal();
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { TAB = b.dataset.tab; render(); window.scrollTo(0, 0); });
   $('#btnSync').onclick = () => { sync(true); if (N && P.get('imap_host')) scanEmail(false); };

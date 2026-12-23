@@ -567,6 +567,17 @@ public class Bridge {
         }).start();
     }
 
+    /** Warna bar status & navigasi Android ikut tema app. */
+    @JavascriptInterface
+    public void setBarColors(String status, String nav) {
+        act.runOnUiThread(() -> {
+            try {
+                act.getWindow().setStatusBarColor(android.graphics.Color.parseColor(status));
+                act.getWindow().setNavigationBarColor(android.graphics.Color.parseColor(nav));
+            } catch (Exception ignored) { }
+        });
+    }
+
     @JavascriptInterface
     public boolean mailReady() {
         return MailDb.loaded();

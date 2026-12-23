@@ -1,0 +1,210 @@
+/* =====================================================================
+   TEMA: EJEN RISIKAN (SPY)
+   Bilik operasi risikan: hitam arang, emas loyang, merah "SULIT",
+   hijau radar, huruf mesin taip, sudut sasaran & garis imbasan.
+   Semua peraturan di bawah html[data-theme="spy"] — tema asal tidak terjejas.
+   ===================================================================== */
+html[data-theme="spy"]{
+  --bg:#080907; --bg2:#0E100C; --panel:#12140F; --panel2:#181A13; --line:#2B2D22;
+  --cyan:#D4AF37;   /* emas loyang = aksen utama */
+  --pink:#E5383B;   /* merah SULIT */
+  --amber:#E8A33D; --green:#5CFF8A; --red:#FF4D4D; --violet:#8FB3C9;
+  --text:#E9E4D4; --dim:#9C977F; --dim2:#6A6654;
+  --mono:"Courier New","Courier","Nimbus Mono L","Liberation Mono",monospace;
+  --gA:#5CFF8A; --gB:#2E9E57;
+  --brass:#D4AF37; --brass2:#8A7322; --olive:#3E4229; --paper:#E9E4D4;
+}
+html[data-theme="spy"] body{
+  background:
+    radial-gradient(900px 600px at 85% 110%,rgba(92,255,138,.05) 0%,transparent 60%),
+    radial-gradient(1200px 900px at 10% -10%,rgba(212,175,55,.06) 0%,transparent 55%),
+    repeating-linear-gradient(0deg,rgba(212,175,55,.035) 0 1px,transparent 1px 44px),
+    repeating-linear-gradient(90deg,rgba(212,175,55,.035) 0 1px,transparent 1px 44px),
+    #080907;
+  background-attachment:fixed;
+}
+/* garis imbasan monitor (tidak menghalang sentuhan) */
+html[data-theme="spy"] body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:999;
+  background:repeating-linear-gradient(180deg,rgba(0,0,0,0) 0 2px,rgba(0,0,0,.16) 2px 3px);mix-blend-mode:multiply;opacity:.55}
+
+/* ---------- header ---------- */
+html[data-theme="spy"] header{background:rgba(8,9,7,.94);border-bottom:1px solid rgba(212,175,55,.18)}
+html[data-theme="spy"] .htitle h1{font-family:var(--mono);font-weight:700;color:var(--brass);letter-spacing:.24em;text-shadow:0 0 10px rgba(212,175,55,.25);position:relative;display:inline-block}
+html[data-theme="spy"] .htitle h1::before{content:"◉ ";color:var(--pink);font-size:.7em;vertical-align:.12em;animation:spyblink 1.6s steps(2) infinite}
+html[data-theme="spy"] .htitle h1::after{content:"SULIT · TOP SECRET";position:absolute;left:calc(100% + 14px);top:50%;transform:translateY(-50%) rotate(-6deg);white-space:nowrap;
+  font-size:10.5px;letter-spacing:.18em;color:var(--pink);border:2px solid var(--pink);padding:3px 7px;border-radius:3px;opacity:.85;text-shadow:none}
+html[data-theme="spy"] .htitle .sub{color:var(--green);letter-spacing:.3em}
+html[data-theme="spy"] .htitle .sub::after{content:"  ▌";animation:spyblink 1s steps(2) infinite}
+html[data-theme="spy"] .iconbtn{color:var(--brass)}
+html[data-theme="spy"] .iconbtn svg{filter:drop-shadow(0 0 5px rgba(212,175,55,.35))}
+html[data-theme="spy"] .hline{height:2px;background:repeating-linear-gradient(90deg,var(--brass) 0 18px,transparent 18px 26px,var(--pink) 26px 32px,transparent 32px 40px);opacity:.7}
+html[data-theme="spy"] .syncline{color:var(--green);font-family:var(--mono);background:rgba(92,255,138,.03);border-bottom:1px dashed rgba(92,255,138,.15)}
+html[data-theme="spy"] .syncline::before{content:"[SALURAN SELAMAT] ";color:var(--dim2)}
+@keyframes spyblink{50%{opacity:0}}
+
+/* ---------- panel, kad & sudut sasaran ---------- */
+html[data-theme="spy"] .panel,
+html[data-theme="spy"] .projcard,
+html[data-theme="spy"] .card,
+html[data-theme="spy"] .acard,
+html[data-theme="spy"] .eprev,
+html[data-theme="spy"] .cpane,
+html[data-theme="spy"] .updpane{
+  border-radius:3px;
+  background:
+    linear-gradient(var(--brass),var(--brass)) top left/14px 2px no-repeat,
+    linear-gradient(var(--brass),var(--brass)) top left/2px 14px no-repeat,
+    linear-gradient(var(--brass),var(--brass)) top right/14px 2px no-repeat,
+    linear-gradient(var(--brass),var(--brass)) top right/2px 14px no-repeat,
+    linear-gradient(var(--brass),var(--brass)) bottom left/14px 2px no-repeat,
+    linear-gradient(var(--brass),var(--brass)) bottom left/2px 14px no-repeat,
+    linear-gradient(var(--brass),var(--brass)) bottom right/14px 2px no-repeat,
+    linear-gradient(var(--brass),var(--brass)) bottom right/2px 14px no-repeat,
+    linear-gradient(165deg,#171911,#0F110C);
+  border:1px solid rgba(212,175,55,.22);
+}
+html[data-theme="spy"] .panel::before,
+html[data-theme="spy"] .projcard::before,
+html[data-theme="spy"] .card::before{display:none}
+html[data-theme="spy"] .card.late{border-color:rgba(229,56,59,.55)}
+html[data-theme="spy"] .card.late::after{content:"TERTUNGGAK";position:absolute;right:14px;bottom:14px;font-family:var(--mono);font-weight:700;font-size:11px;letter-spacing:.2em;
+  color:var(--pink);border:2px solid var(--pink);padding:2px 6px;border-radius:2px;transform:rotate(-8deg);opacity:.55;pointer-events:none}
+html[data-theme="spy"] .card.mtg{border-color:rgba(232,163,61,.45)}
+html[data-theme="spy"] .card.mtg::after{content:"BRIEFING";position:absolute;right:12px;top:10px;font-family:var(--mono);font-size:9.5px;letter-spacing:.24em;color:var(--dim2);pointer-events:none}
+html[data-theme="spy"] .card.done{opacity:.8}
+html[data-theme="spy"] .card .ttl,
+html[data-theme="spy"] .ptitle{font-family:var(--mono);letter-spacing:.03em}
+html[data-theme="spy"] .card .lead{color:var(--pink)}
+html[data-theme="spy"] .card .dates,
+html[data-theme="spy"] .mtime .tx{font-family:var(--mono);color:var(--dim)}
+html[data-theme="spy"] .card .note{background:rgba(212,175,55,.05);border:1px dashed rgba(212,175,55,.28);border-radius:2px}
+html[data-theme="spy"] .projcard{background-color:#13150F}
+html[data-theme="spy"] .projcard .nm{color:var(--brass);font-family:var(--mono);letter-spacing:.12em}
+html[data-theme="spy"] .projcard .nm::before{content:"▣ ";color:var(--brass)}
+html[data-theme="spy"] .bar{background:#0A0B08;border:1px solid rgba(212,175,55,.2);border-radius:1px}
+html[data-theme="spy"] .bar>i{background:repeating-linear-gradient(90deg,var(--brass) 0 6px,#B8962C 6px 8px);border-radius:0;box-shadow:0 0 8px rgba(212,175,55,.35)}
+html[data-theme="spy"] .colhead{font-family:var(--mono);color:var(--brass);letter-spacing:.28em;border-bottom:1px dashed rgba(212,175,55,.3)}
+html[data-theme="spy"] .colhead.m{color:var(--amber)}
+html[data-theme="spy"] .subhead{font-family:var(--mono);color:var(--pink);letter-spacing:.22em}
+html[data-theme="spy"] .subhead::before{content:"› "}
+html[data-theme="spy"] .cb{border-color:var(--brass);border-radius:2px}
+html[data-theme="spy"] .cb.on{background:var(--brass);color:#0A0B08}
+
+/* status: cop dakwat */
+html[data-theme="spy"] .pill{font-family:var(--mono);font-weight:700;letter-spacing:.18em;border-radius:2px;border-width:2px;background:transparent}
+html[data-theme="spy"] .pill.lt{color:var(--pink);border-color:var(--pink);transform:rotate(-2deg)}
+html[data-theme="spy"] .pill.ip{color:var(--amber);border-color:var(--amber)}
+html[data-theme="spy"] .pill.dn{color:var(--green);border-color:var(--green)}
+html[data-theme="spy"] .pill.up,
+html[data-theme="spy"] .pill.td{color:var(--brass);border-color:var(--brass)}
+html[data-theme="spy"] .src{font-family:var(--mono);border-radius:2px;letter-spacing:.14em}
+html[data-theme="spy"] .mtime .dbox{border-radius:2px;border-color:var(--brass);background:#0D0F0A}
+html[data-theme="spy"] .mtime .dbox b{color:var(--brass);font-family:var(--mono)}
+html[data-theme="spy"] .bell{border-radius:2px;font-family:var(--mono)}
+html[data-theme="spy"] .agenda{border-left-color:var(--pink);background:rgba(229,56,59,.05);border-radius:2px}
+html[data-theme="spy"] .agenda b{color:var(--pink);letter-spacing:.24em}
+
+/* ---------- cari, cip, butang ---------- */
+html[data-theme="spy"] .search{border-radius:2px;border-color:rgba(212,175,55,.45);background:#0B0C09}
+html[data-theme="spy"] .search input{font-family:var(--mono)}
+html[data-theme="spy"] .search input::placeholder{color:var(--dim2);letter-spacing:.06em}
+html[data-theme="spy"] .chip{border-radius:2px;border-color:rgba(212,175,55,.45);color:var(--text);font-family:var(--mono);letter-spacing:.04em;background:transparent}
+html[data-theme="spy"] .chip.on{background:var(--brass);border-color:var(--brass);color:#0A0B08}
+html[data-theme="spy"] .chip.mchip b{color:var(--dim)}
+html[data-theme="spy"] .chip.mchip.on b{color:#0A0B08}
+html[data-theme="spy"] .btn{border-radius:2px;border-color:rgba(212,175,55,.5);color:var(--paper);background:rgba(0,0,0,.35);font-family:var(--mono);letter-spacing:.04em}
+html[data-theme="spy"] .btn.pri,
+html[data-theme="spy"] .btn.savebig,
+html[data-theme="spy"] .btn.fcyan{background:var(--brass);border-color:var(--brass);color:#0A0B08;font-weight:700}
+html[data-theme="spy"] .btn.pink,
+html[data-theme="spy"] .btn.fpink,
+html[data-theme="spy"] .btn.red{background:var(--pink);border-color:var(--pink);color:#fff}
+html[data-theme="spy"] .btn.grn,
+html[data-theme="spy"] .btn.fgreen,
+html[data-theme="spy"] .btn.sendbtn{background:#2E9E57;border-color:#2E9E57;color:#06110A}
+html[data-theme="spy"] .btn.amb{background:var(--amber);border-color:var(--amber);color:#140D02}
+html[data-theme="spy"] .btn.ghost,
+html[data-theme="spy"] .btn.ob{background:transparent;color:var(--brass);border-color:rgba(212,175,55,.55)}
+html[data-theme="spy"] .btn.danger{color:#FF8A8C;border-color:var(--pink)}
+html[data-theme="spy"] .btn.aiwrite{background:linear-gradient(90deg,#5E4B14,#8A7322);border-color:var(--brass);color:var(--paper)}
+html[data-theme="spy"] .updtab{border-radius:2px;font-family:var(--mono)}
+html[data-theme="spy"] .updtab.on{background:var(--brass);color:#0A0B08}
+html[data-theme="spy"] .micround,
+html[data-theme="spy"] .btn.micbtn{border-color:var(--green);color:var(--green)}
+
+/* ---------- navigasi bawah & FAB ---------- */
+html[data-theme="spy"] nav#tabs{background:#0A0B08;border-top:1px solid rgba(212,175,55,.3)}
+html[data-theme="spy"] nav#tabs button{color:#77735F;font-family:var(--mono);letter-spacing:.06em}
+html[data-theme="spy"] nav#tabs button .ic{border-radius:2px}
+html[data-theme="spy"] nav#tabs button.on{color:var(--brass)}
+html[data-theme="spy"] nav#tabs button.on .ic{background:var(--brass);color:#0A0B08;box-shadow:0 0 14px rgba(212,175,55,.35)}
+html[data-theme="spy"] nav#tabs button[data-tab="analisis"].on{color:var(--green)}
+html[data-theme="spy"] nav#tabs button[data-tab="analisis"].on .ic{background:var(--green)}
+html[data-theme="spy"] #fab{background:var(--pink);border-radius:4px;box-shadow:0 0 0 2px rgba(229,56,59,.35),0 0 22px rgba(229,56,59,.45)}
+
+/* ---------- helaian, borang, popup ---------- */
+html[data-theme="spy"] .sheet{background:linear-gradient(180deg,#14160F,#0B0C09);border-top:2px solid var(--brass);border-radius:4px 4px 0 0}
+html[data-theme="spy"] .sheet h2{font-family:var(--mono);color:var(--brass);letter-spacing:.3em}
+html[data-theme="spy"] .sheet h2::after{content:" // FAIL SULIT";color:var(--pink);font-size:.55em;letter-spacing:.2em}
+html[data-theme="spy"] .sheet h3{color:var(--pink);font-family:var(--mono);letter-spacing:.24em}
+html[data-theme="spy"] .fld label{font-family:var(--mono);color:var(--dim);letter-spacing:.14em;text-transform:uppercase;font-size:12px}
+html[data-theme="spy"] .fld input,
+html[data-theme="spy"] .fld textarea,
+html[data-theme="spy"] .fld select,
+html[data-theme="spy"] .updadd textarea,
+html[data-theme="spy"] .airow textarea{background:#090A07;border-color:rgba(212,175,55,.3);border-radius:2px;color:var(--paper)}
+html[data-theme="spy"] .fld input:focus,
+html[data-theme="spy"] .fld textarea:focus,
+html[data-theme="spy"] .fld select:focus{border-color:var(--brass);box-shadow:0 0 0 2px rgba(212,175,55,.18)}
+html[data-theme="spy"] .note{border-radius:2px;border-color:rgba(212,175,55,.25);background:rgba(212,175,55,.04)}
+html[data-theme="spy"] .sugg button{border-radius:2px;border-color:rgba(212,175,55,.3);font-family:var(--mono)}
+html[data-theme="spy"] .seg button{border-radius:2px}
+html[data-theme="spy"] .popcard{border-radius:3px;background:linear-gradient(180deg,#1A1C13,#0E100B);border:2px solid var(--brass)}
+html[data-theme="spy"] .popcard h3{font-family:var(--mono);letter-spacing:.12em}
+html[data-theme="spy"] .popcard .go{border-radius:2px;background:var(--brass);color:#0A0B08;font-family:var(--mono);font-weight:700}
+html[data-theme="spy"] #toast{border-radius:2px;background:#11130D;border:1px solid var(--brass);color:var(--paper);font-family:var(--mono)}
+html[data-theme="spy"] #toast::before{content:"▶ TRANSMISI: ";color:var(--green)}
+
+/* ---------- emel ---------- */
+html[data-theme="spy"] .mlist{border-radius:3px;border-color:rgba(212,175,55,.22);background:#0E100B}
+html[data-theme="spy"] .mrow{border-bottom-color:rgba(212,175,55,.1)}
+html[data-theme="spy"] .mrow.unread .mdot{background:var(--green);box-shadow:0 0 8px var(--green)}
+html[data-theme="spy"] .mfrom{font-family:var(--mono)}
+html[data-theme="spy"] .mdate,
+html[data-theme="spy"] .mdays{font-family:var(--mono);color:var(--dim2)}
+html[data-theme="spy"] .mgrp{border-radius:2px;font-family:var(--mono)}
+html[data-theme="spy"] .attchip,
+html[data-theme="spy"] .lampchip{border-radius:2px}
+html[data-theme="spy"] .avbody.zoom{background:#080907}
+html[data-theme="spy"] .avbody.zoom::before{background:var(--brass);color:#0A0B08}
+
+/* ---------- analisis & kalendar ---------- */
+html[data-theme="spy"] .an .hero h2{font-family:var(--mono);letter-spacing:.2em;color:var(--green)}
+html[data-theme="spy"] .an .tabs button{border-radius:2px;font-family:var(--mono)}
+html[data-theme="spy"] .an .tabs button.on{background:var(--green);color:#06110A}
+html[data-theme="spy"] .acard .k{font-family:var(--mono);letter-spacing:.14em}
+html[data-theme="spy"] .acard .v{font-family:var(--mono);color:var(--green);text-shadow:0 0 10px rgba(92,255,138,.3)}
+html[data-theme="spy"] .day{border-radius:2px}
+html[data-theme="spy"] .day.today{border-color:var(--brass);box-shadow:inset 0 0 0 1px var(--brass)}
+html[data-theme="spy"] .day.sel{background:rgba(212,175,55,.18)}
+html[data-theme="spy"] .calhead .m{font-family:var(--mono);color:var(--brass);letter-spacing:.2em}
+html[data-theme="spy"] .empty{font-family:var(--mono);color:var(--dim2)}
+html[data-theme="spy"] .empty::before{content:"[ TIADA RISIKAN ]";display:block;color:var(--dim2);letter-spacing:.3em;font-size:11px;margin-bottom:6px;opacity:.7}
+
+/* pemilih tema dalam Tetapan */
+.themepick{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+.themepick button{border:2px solid var(--line);border-radius:8px;padding:0;overflow:hidden;background:none;cursor:pointer;text-align:left}
+.themepick button.on{border-color:var(--cyan);box-shadow:0 0 0 2px rgba(255,255,255,.08)}
+.themepick .tp{height:74px;position:relative}
+.themepick .tp.neon{background:linear-gradient(135deg,#070B16,#15213F);}
+.themepick .tp.neon::after{content:"STATUS KERJA";position:absolute;left:10px;top:12px;font:600 12px/1 monospace;letter-spacing:.18em;color:#00E5FF;text-shadow:0 0 8px rgba(0,229,255,.6)}
+.themepick .tp.neon::before{content:"";position:absolute;left:10px;right:10px;bottom:14px;height:4px;border-radius:2px;background:linear-gradient(90deg,#00E5FF,#FF2E88)}
+.themepick .tp.spy{background:repeating-linear-gradient(0deg,rgba(212,175,55,.08) 0 1px,transparent 1px 12px),repeating-linear-gradient(90deg,rgba(212,175,55,.08) 0 1px,transparent 1px 12px),#080907}
+.themepick .tp.spy::after{content:"◉ STATUS KERJA";position:absolute;left:10px;top:12px;font:700 12px/1 "Courier New",monospace;letter-spacing:.18em;color:#D4AF37}
+.themepick .tp.spy::before{content:"SULIT";position:absolute;right:10px;bottom:10px;font:700 11px/1 "Courier New",monospace;letter-spacing:.2em;color:#E5383B;border:2px solid #E5383B;padding:3px 6px;transform:rotate(-8deg)}
+.themepick .tn{display:block;padding:8px 10px;font-size:13px;color:var(--text);background:rgba(0,0,0,.25)}
+html[data-theme="spy"] .kpi,
+html[data-theme="spy"] .mini{border-radius:2px;background:#0F110C;font-family:var(--mono)}
+html[data-theme="spy"] .kpi b,
+html[data-theme="spy"] .mini b{font-family:var(--mono)}
+html[data-theme="spy"] .li .t{font-family:var(--mono)}
