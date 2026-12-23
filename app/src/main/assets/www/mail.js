@@ -607,6 +607,50 @@ function bindMailSettings(sh) {
 }
 
 /* ================= WHATSAPP: group dipilih -> mesyuarat ================= */
+const WA_DEFAULT_KW = 'ifos, jps, fhsb, faradisse, kpm, moe, pmo, management, projek, project, team, internal, drc, rtu, infra, deployment, mesyuarat, meeting, teknikal, technical, operasi, ops, helpdesk, isd, eco-i, ecoi';
+
+/* WhatsApp automatik: hantar nama projek sebagai kata kunci, popup sambung sekali tekan, makluman group baharu */
+function waPushProjectKw() {
+  try {
+    const names = [...new Set([...tasks().map(t => t.project), ...meetings().map(m => m.project)].filter(x => x && String(x).trim().length >= 3))];
+    P.set('wa_proj_kw', JSON.stringify(names));
+  } catch (e) { }
+}
+function waAutoNotice() {
+  if (!N) return;
+  let a = []; try { a = JSON.parse(P.get('wa_auto_new') || '[]'); } catch (e) { }
+  if (!a.length) return;
+  P.set('wa_auto_new', '');
+  toast(`💬 Group WhatsApp dipilih automatik: ${a.slice(0, 3).join(', ')}${a.length > 3 ? ' +' + (a.length - 3) : ''}`, 6000);
+}
+function waSetupPopup(force) {
+  if (!(N && N.waAccess) || document.querySelector('#popups .wasetup')) return;
+  if (N.waAccess()) {
+    if (P.get('wa_setup_done') !== '1') {
+      P.set('wa_setup_done', '1');
+      if (!P.get('wa_auto_mode')) P.set('wa_auto_mode', 'kerja');
+      const n = N.waAutoSelect ? N.waAutoSelect() : 0;
+      toast(`✓ WhatsApp disambung${n ? ` · ${n} group kerja dipilih` : ''} — mesyuarat dikesan automatik`, 6000);
+    }
+    return;
+  }
+  if (!force && (P.get('wa_setup_skip') === '1' || (+P.get('wa_setup_later') || 0) > Date.now())) return;
+  const el = document.createElement('div'); el.className = 'popbg wasetup';
+  el.innerHTML = `<div class="popcard sendc"><div class="bellic">💬</div><h3>Sambung WhatsApp</h3>
+    <p>App akan baca mesej <b>group kerja</b> WhatsApp (IFOS, JPS, FHSB, KPM, nama projek…) dan Claude masukkan mesyuarat ke tab Projek secara <b>automatik</b>. Sembang peribadi tidak dibaca.</p>
+    <p style="font-size:13px;opacity:.8">Tekan butang di bawah → pilih <b>Status Kerja</b> → <b>Benarkan</b> → kembali ke app. Selebihnya automatik.</p>
+    <button class="go">Sambung sekarang</button>
+    <div class="sub2"><button data-a="later">Nanti</button><button data-a="never">Jangan tanya lagi</button></div></div>`;
+  $('#popups').appendChild(el);
+  el.querySelector('.go').onclick = () => { el.remove(); P.set('wa_setup_done', ''); N.openWaAccess(); };
+  el.querySelector('[data-a=later]').onclick = () => { el.remove(); P.set('wa_setup_later', String(Date.now() + 3 * 864e5)); };
+  el.querySelector('[data-a=never]').onclick = () => { el.remove(); P.set('wa_setup_skip', '1'); };
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  setTimeout(() => { waSetupPopup(false); waAutoNotice(); }, 600);
+});
+
 function waState() { try { return N && N.waStatus ? JSON.parse(N.waStatus()) : { access: false, seen: {}, groups: [] }; } catch (e) { return { access: false, seen: {}, groups: [] }; } }
 function waSettingsHtml() {
   const w = waState();
@@ -619,6 +663,15 @@ function waSettingsHtml() {
     <div class="actions"><span class="${w.access ? 'status-ok' : 'status-err'}">${w.access ? '✓ Akses notifikasi diberi' : '✗ Akses notifikasi belum diberi'}</span>
       <button class="btn ${w.access ? 'ghost' : ''}" id="s_waacc">${w.access ? 'Tetapan akses' : 'Beri akses notifikasi'}</button></div>
     ${!w.access ? '<div class="note">Pada skrin Android: pilih <b>Status Kerja · WhatsApp</b> → Benarkan. Jika butang kelabu (Android 13+): ⚙ Maklumat app → ⋮ → <b>Benarkan tetapan terhad</b>, kemudian cuba semula.</div><div class="actions"><button class="btn ghost" id="s_wainfo">Maklumat app</button></div>' : ''}
+    <div class="fld"><label>⚡ Pilih group secara automatik</label>
+      <select id="s_wamode">
+        <option value="kerja" ${(P.get('wa_auto_mode') || 'kerja') === 'kerja' ? 'selected' : ''}>Group kerja sahaja (nama padan kata kunci / nama projek)</option>
+        <option value="semua" ${P.get('wa_auto_mode') === 'semua' ? 'selected' : ''}>Semua group</option>
+        <option value="manual" ${P.get('wa_auto_mode') === 'manual' ? 'selected' : ''}>Manual (saya tanda sendiri)</option>
+      </select></div>
+    <div class="fld" id="s_wakwf" ${P.get('wa_auto_mode') === 'semua' || P.get('wa_auto_mode') === 'manual' ? 'style="display:none"' : ''}><label>Kata kunci group kerja (dipisah koma) — nama projek dalam app juga digunakan</label>
+      <input id="s_wakw" value="${esc(P.get('wa_auto_kw') || WA_DEFAULT_KW)}"></div>
+    <div class="note">Group baharu yang muncul dalam notifikasi ditanda <b>sendiri</b> ikut pilihan di atas. Nyahtanda group untuk berhenti membacanya — ia tidak akan ditanda semula.</div>
     <div class="fld"><label>Group yang dibaca (${sel.length} dipilih)</label>
       <div class="wagroups">${names.length ? names.map(g => { const pg = Object.entries(w.per || {}).find(([k]) => k.trim().toLowerCase() === g.trim().toLowerCase()); const st = pg ? ` <small class="wacnt">${pg[1].n} mesej · terkini ${new Date(pg[1].last).toLocaleString('ms-MY', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small>` : (isSel(g) ? ' <small class="wacnt none">belum ada mesej disimpan</small>' : ''); return `<label class="toggle"><input type="checkbox" data-wag="${esc(g)}" ${isSel(g) ? 'checked' : ''}> ${esc(g)}${st}</label>`; }).join('') : '<div class="note">Belum ada group dikesan. Selepas akses diberi, nama group akan muncul di sini apabila ada mesej baharu dalam group itu.</div>'}</div></div>
     <div class="fld"><label>Tambah nama group secara manual (tepat seperti dalam WhatsApp)</label><input id="s_waadd" placeholder="cth. IFOS 2.0 PMO"></div>
@@ -634,10 +687,26 @@ function bindWaSettings(sh) {
   const g = s => sh.querySelector(s);
   const save = () => {
     const sel = [...sh.querySelectorAll('[data-wag]')].filter(x => x.checked).map(x => x.dataset.wag);
+    const off = [...sh.querySelectorAll('[data-wag]')].filter(x => !x.checked).map(x => x.dataset.wag);
+    let blocked = []; try { blocked = JSON.parse(P.get('wa_blocked') || '[]'); } catch (e) { }
+    blocked = blocked.filter(b => !sel.some(x => x.trim().toLowerCase() === String(b).trim().toLowerCase()));
+    off.forEach(o => { if (!blocked.some(b => String(b).trim().toLowerCase() === o.trim().toLowerCase())) blocked.push(o); });
+    P.set('wa_blocked', JSON.stringify(blocked));
     const add = (g('#s_waadd') || {}).value; if (add && add.trim()) add.split(',').map(x => x.trim()).filter(Boolean).forEach(x => { if (!sel.includes(x)) sel.push(x); });
     P.set('wa_groups', JSON.stringify(sel));
   };
   sh.querySelectorAll('[data-wag]').forEach(x => x.onchange = save);
+  const reauto = () => {
+    if (!(N && N.waAutoSelect)) return;
+    const n = N.waAutoSelect();
+    if (n > 0) { toast(`💬 ${n} group WhatsApp dipilih secara automatik`, 3500); document.querySelector('.sheetbg') && document.querySelector('.sheetbg').remove(); openSettings(); }
+  };
+  if (g('#s_wamode')) g('#s_wamode').onchange = e => {
+    P.set('wa_auto_mode', e.target.value);
+    const f = g('#s_wakwf'); if (f) f.style.display = e.target.value === 'kerja' ? '' : 'none';
+    reauto();
+  };
+  if (g('#s_wakw')) g('#s_wakw').onchange = e => { P.set('wa_auto_kw', e.target.value.trim()); reauto(); };
   if (g('#s_waadd')) g('#s_waadd').onchange = save;
   if (g('#s_waacc')) g('#s_waacc').onclick = () => N && N.openWaAccess();
   if (g('#s_wainfo')) g('#s_wainfo').onclick = () => N && N.openAppInfo();

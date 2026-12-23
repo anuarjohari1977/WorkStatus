@@ -466,6 +466,14 @@ public class Bridge {
         return r.toString();
     }
 
+    /** Pilih group automatik daripada group yang pernah dilihat (selepas mod / kata kunci ditukar). */
+    @JavascriptInterface
+    public int waAutoSelect() {
+        int n = WaStore.autoSelectSeen(act);
+        try { final WaListener l = WaListener.instance; if (l != null) new Thread(l::scanActive).start(); } catch (Throwable ignored) { }
+        return n;
+    }
+
     @JavascriptInterface
     public void waAnalyze(int id) {
         new Thread(() -> {

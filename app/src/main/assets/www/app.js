@@ -1636,6 +1636,10 @@ function init() {
   window.__onIntent();
   sync();
   setTimeout(maybeAutoScan, 4000);
+  // v5.19: WhatsApp automatik — kata kunci nama projek, popup sambung sekali tekan, makluman group baharu
+  waPushProjectKw();
+  setTimeout(() => { waSetupPopup(false); waAutoNotice(); }, 7000);
+  setInterval(() => { waPushProjectKw(); waAutoNotice(); }, 5 * 60e3);
   setTimeout(checkReminders, 1200);
   setInterval(checkReminders, 30e3);
   setInterval(() => { if (TAB === 'dashboard' || TAB === 'analisis') render(); }, 60e3);

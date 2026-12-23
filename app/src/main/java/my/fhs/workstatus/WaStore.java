@@ -77,7 +77,80 @@ public final class WaStore {
             if (g.isEmpty()) return;
             o.put(g, System.currentTimeMillis());
             Prefs.put(c, "wa_seen", o.toString());
+            autoSelect(c, g);
         } catch (Exception ignored) { }
+    }
+
+    // ------------------------------------------------------------------ pilih group secara automatik
+
+    /** Kata kunci lalai bagi group kerja (ditambah dengan nama projek dalam app & kata kunci pengguna). */
+    static final String DEFAULT_KW = "ifos, jps, fhsb, faradisse, kpm, moe, pmo, management, projek, project, team, internal, "
+            + "drc, rtu, infra, deployment, mesyuarat, meeting, teknikal, technical, operasi, ops, helpdesk, isd, eco-i, ecoi";
+
+    private static Set<String> normSet(JSONArray a) {
+        Set<String> s = new HashSet<>();
+        for (int i = 0; i < a.length(); i++) s.add(norm(a.optString(i)));
+        return s;
+    }
+
+    /** Senarai kata kunci aktif: lalai + pengguna (wa_auto_kw) + nama projek dalam app (wa_proj_kw). */
+    static List<String> keywords(Context c) {
+        List<String> out = new ArrayList<>();
+        String user = Prefs.get(c, "wa_auto_kw", "");
+        String base = user.trim().isEmpty() ? DEFAULT_KW : user;
+        for (String k : base.split("[,;\\n]")) { k = k.trim().toLowerCase(Locale.ROOT); if (!k.isEmpty()) out.add(k); }
+        JSONArray pk = Prefs.arr(c, "wa_proj_kw");
+        for (int i = 0; i < pk.length(); i++) {
+            String k = pk.optString(i).trim().toLowerCase(Locale.ROOT);
+            if (k.length() >= 3 && !k.startsWith("(")) out.add(k);
+        }
+        return out;
+    }
+
+    static boolean matchesWork(Context c, String group) {
+        String g = norm(group);
+        for (String k : keywords(c)) {
+            if (k.length() <= 3) {
+                if (java.util.regex.Pattern.compile("(^|[^\\p{L}\\p{N}])" + java.util.regex.Pattern.quote(k) + "($|[^\\p{L}\\p{N}])").matcher(g).find()) return true;
+            } else if (g.contains(k)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Mod wa_auto_mode: "kerja" (lalai) = pilih group yang namanya padan kata kunci kerja / nama projek,
+     * "semua" = pilih semua group, "manual" = tidak memilih sendiri.
+     * Group yang pengguna nyahtanda (wa_blocked) tidak dipilih semula.
+     */
+    public static synchronized boolean autoSelect(Context c, String group) {
+        try {
+            String mode = Prefs.get(c, "wa_auto_mode", "kerja");
+            if ("manual".equals(mode)) return false;
+            String ng = norm(group);
+            if (ng.isEmpty() || selected(c).contains(ng)) return false;
+            if (normSet(Prefs.arr(c, "wa_blocked")).contains(ng)) return false;
+            if (!"semua".equals(mode) && !matchesWork(c, group)) return false;
+            JSONArray sel = Prefs.arr(c, "wa_groups");
+            sel.put(group.trim());
+            Prefs.putNow(c, "wa_groups", sel.toString());
+            JSONArray news = Prefs.arr(c, "wa_auto_new");
+            news.put(group.trim());
+            Prefs.put(c, "wa_auto_new", news.toString());
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Pilih semula semua group yang pernah dilihat ikut mod semasa. Pulangkan bilangan group baharu dipilih. */
+    public static synchronized int autoSelectSeen(Context c) {
+        int n = 0;
+        try {
+            JSONObject o = new JSONObject(Prefs.get(c, "wa_seen", "{}"));
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) if (autoSelect(c, it.next())) n++;
+        } catch (Exception ignored) { }
+        return n;
     }
 
     /** Tambah mesej (jika group dipilih). Pulangkan true jika mesej baharu. */
