@@ -6,31 +6,35 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.media.AudioAttributes;
-import android.media.RingtoneManager;
 
 public final class Notifs {
     private Notifs() {}
 
-    public static final String CH_REMIND = "meeting_reminder";
-    public static final String CH_INFO = "info";
+    // v5.16: saluran SENYAP (tiada bunyi, tiada getaran) — hanya popup & notifikasi.
+    // ID saluran baharu kerana Android tidak membenarkan bunyi saluran sedia ada diubah oleh app.
+    public static final String CH_REMIND = "meeting_reminder_silent";
+    public static final String CH_INFO = "info_silent";
 
     public static void ensureChannels(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
+        for (String old : new String[]{"meeting_reminder", "info"}) {
+            try { if (nm.getNotificationChannel(old) != null) nm.deleteNotificationChannel(old); } catch (Exception ignored) { }
+        }
         if (nm.getNotificationChannel(CH_REMIND) == null) {
+            // IMPORTANCE_HIGH = popup di atas skrin (heads-up) & skrin penuh, tetapi tanpa bunyi
             NotificationChannel ch = new NotificationChannel(CH_REMIND, "Peringatan mesyuarat", NotificationManager.IMPORTANCE_HIGH);
-            ch.setDescription("Popup 1 hari dan 5 jam sebelum mesyuarat");
-            ch.enableVibration(true);
-            ch.setVibrationPattern(new long[]{0, 400, 200, 400, 200, 800});
-            ch.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
-                    new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            ch.setDescription("Popup 1 hari dan 5 jam sebelum mesyuarat (senyap)");
+            ch.setSound(null, null);
+            ch.enableVibration(false);
+            ch.setVibrationPattern(null);
             ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             nm.createNotificationChannel(ch);
         }
         if (nm.getNotificationChannel(CH_INFO) == null) {
             NotificationChannel ch = new NotificationChannel(CH_INFO, "Makluman app", NotificationManager.IMPORTANCE_DEFAULT);
-            ch.setDescription("Mesyuarat baru dikesan dari emel, status sync");
+            ch.setDescription("Mesyuarat baru dikesan dari emel/WhatsApp, status sync (senyap)");
+            ch.setSound(null, null);
+            ch.enableVibration(false);
             nm.createNotificationChannel(ch);
         }
     }

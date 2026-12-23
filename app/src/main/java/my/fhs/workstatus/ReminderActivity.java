@@ -48,14 +48,7 @@ public class ReminderActivity extends Activity {
         w.loadUrl("file:///android_asset/www/reminder.html");
         setContentView(w);
 
-        try {
-            ring = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM));
-            if (ring != null) {
-                ring.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
-                ring.play();
-                h.postDelayed(this::stopRing, 30_000);
-            }
-        } catch (Exception ignored) { }
+        // v5.16: popup senyap — tiada bunyi penggera
     }
 
     @Override
