@@ -441,7 +441,13 @@ function stats() {
 }
 function updateWidget() {
   const s = stats(), nx = upcoming()[0];
-  nCall('updateWidget', JSON.stringify({ done: s.done.length, total: s.T.length, late: s.late.length, due7: s.due7.length, next: nx ? `${nx.title} · ${dmy(nx.start_date)} ${nx.meeting_time || ''}` : '' }));
+  // v5.23: widget papar senarai HARI INI (seperti Kalendar): mesyuarat + tugasan aktif. Data 14 hari supaya widget betul bila hari bertukar.
+  const from = T0(), to = addDays(T0(), 14);
+  const mt = meetings().filter(m => !m.deleted && m.start_date >= from && m.start_date <= to).sort((a, b) => mAt(a) - mAt(b)).slice(0, 60)
+    .map(m => ({ d: m.start_date, t: m.meeting_time || '', title: m.title || 'Mesyuarat', loc: m.location || '', at: mAt(m) }));
+  const tk = tasks().filter(t => !t.deleted && ((t.start_date || t.due_date || '') <= to) && ((t.due_date || t.start_date || '') >= from || !isDone(t)))
+    .slice(0, 120).map(t => ({ title: t.title || '', p: t.project || '', l: t.lead || '', s: t.start_date || '', e: t.due_date || '', done: isDone(t) ? 1 : 0 }));
+  nCall('updateWidget', JSON.stringify({ done: s.done.length, total: s.T.length, late: s.late.length, due7: s.due7.length, next: nx ? `${nx.title} · ${dmy(nx.start_date)} ${nx.meeting_time || ''}` : '', mt, tk }));
 }
 
 /* ================= RENDER ================= */

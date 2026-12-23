@@ -1,19 +1,91 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- v5.23: Widget = senarai HARI INI seperti tab Kalendar (mesyuarat + tugasan aktif) -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/w_root"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:padding="12dp" android:background="@drawable/widget_bg">
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:text="STATUS KERJA" android:textColor="#FF00E5FF" android:textSize="12sp"
-        android:letterSpacing="0.15" android:fontFamily="monospace" android:textStyle="bold" />
-    <TextView android:id="@+id/w_done" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_marginTop="4dp" android:text="0/0 siap" android:textColor="#FFE6F1FF" android:textSize="18sp" android:textStyle="bold" />
+    android:orientation="vertical" android:padding="14dp" android:background="@drawable/widget_bg">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="STATUS KERJA" android:textColor="#FFE9B949" android:textSize="12sp"
+            android:letterSpacing="0.2" android:fontFamily="monospace" android:textStyle="bold" />
+        <TextView android:id="@+id/w_sum" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="0/0 siap" android:textColor="#FF9AA38F" android:textSize="11sp" android:fontFamily="monospace" />
+    </LinearLayout>
     <ProgressBar android:id="@+id/w_progress" style="@android:style/Widget.Material.ProgressBar.Horizontal"
-        android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="4dp"
-        android:max="100" android:progress="0" android:progressTint="#FF00E5FF" android:progressBackgroundTint="#FF1B2A4A" />
-    <TextView android:id="@+id/w_late" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_marginTop="6dp" android:text="Lewat 0 · Due 7h 0" android:textColor="#FFFF2E88" android:textSize="12sp" android:fontFamily="monospace" />
-    <TextView android:id="@+id/w_next" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="4dp" android:text="Tiada mesyuarat" android:textColor="#FFFFB020" android:textSize="12sp"
-        android:maxLines="2" android:ellipsize="end" />
+        android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="6dp"
+        android:max="100" android:progress="0" android:progressTint="#FFE9B949" android:progressBackgroundTint="#FF2A2C22" />
+
+    <TextView android:id="@+id/w_day" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:text="HARI INI" android:textColor="#FFE9B949" android:textSize="13sp"
+        android:letterSpacing="0.18" android:fontFamily="monospace" />
+
+    <LinearLayout android:id="@+id/w_m1" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+        <LinearLayout android:layout_width="54dp" android:layout_height="wrap_content" android:orientation="vertical"
+            android:gravity="center" android:paddingTop="4dp" android:paddingBottom="4dp" android:background="@drawable/widget_tile">
+            <TextView android:id="@+id/w_m1_dd" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="24" android:textColor="#FFE9B949" android:textSize="20sp" android:textStyle="bold" android:fontFamily="monospace" />
+            <TextView android:id="@+id/w_m1_mo" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="DIS" android:textColor="#FF9AA38F" android:textSize="9sp" android:letterSpacing="0.2" android:fontFamily="monospace" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="10dp" android:orientation="vertical">
+            <TextView android:id="@+id/w_m1_t" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FFF2EBD3" android:textSize="14sp" android:textStyle="bold" android:fontFamily="monospace"
+                android:maxLines="2" android:ellipsize="end" />
+            <TextView android:id="@+id/w_m1_s" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FFB8BFAE" android:textSize="12sp" android:maxLines="2" android:ellipsize="end" />
+            <TextView android:id="@+id/w_m1_c" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="2dp" android:textColor="#FFE9B949" android:textSize="11sp" android:fontFamily="monospace" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/w_m2" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+        <LinearLayout android:layout_width="54dp" android:layout_height="wrap_content" android:orientation="vertical"
+            android:gravity="center" android:paddingTop="4dp" android:paddingBottom="4dp" android:background="@drawable/widget_tile">
+            <TextView android:id="@+id/w_m2_dd" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="24" android:textColor="#FFE9B949" android:textSize="20sp" android:textStyle="bold" android:fontFamily="monospace" />
+            <TextView android:id="@+id/w_m2_mo" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="DIS" android:textColor="#FF9AA38F" android:textSize="9sp" android:letterSpacing="0.2" android:fontFamily="monospace" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="10dp" android:orientation="vertical">
+            <TextView android:id="@+id/w_m2_t" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FFF2EBD3" android:textSize="14sp" android:textStyle="bold" android:fontFamily="monospace"
+                android:maxLines="2" android:ellipsize="end" />
+            <TextView android:id="@+id/w_m2_s" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FFB8BFAE" android:textSize="12sp" android:maxLines="2" android:ellipsize="end" />
+            <TextView android:id="@+id/w_m2_c" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="2dp" android:textColor="#FFE9B949" android:textSize="11sp" android:fontFamily="monospace" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/w_m3" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:orientation="horizontal" android:gravity="center_vertical" android:visibility="gone">
+        <LinearLayout android:layout_width="54dp" android:layout_height="wrap_content" android:orientation="vertical"
+            android:gravity="center" android:paddingTop="4dp" android:paddingBottom="4dp" android:background="@drawable/widget_tile">
+            <TextView android:id="@+id/w_m3_dd" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="24" android:textColor="#FFE9B949" android:textSize="20sp" android:textStyle="bold" android:fontFamily="monospace" />
+            <TextView android:id="@+id/w_m3_mo" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:text="DIS" android:textColor="#FF9AA38F" android:textSize="9sp" android:letterSpacing="0.2" android:fontFamily="monospace" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:layout_marginStart="10dp" android:orientation="vertical">
+            <TextView android:id="@+id/w_m3_t" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FFF2EBD3" android:textSize="14sp" android:textStyle="bold" android:fontFamily="monospace"
+                android:maxLines="2" android:ellipsize="end" />
+            <TextView android:id="@+id/w_m3_s" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textColor="#FFB8BFAE" android:textSize="12sp" android:maxLines="2" android:ellipsize="end" />
+            <TextView android:id="@+id/w_m3_c" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="2dp" android:textColor="#FFE9B949" android:textSize="11sp" android:fontFamily="monospace" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView android:id="@+id/w_tasks" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:layout_marginTop="8dp" android:textColor="#FFF2EBD3" android:textSize="13sp"
+        android:lineSpacingExtra="2dp" android:ellipsize="end" android:text="Tiada tugasan pada hari ini." />
+
+    <TextView android:id="@+id/w_upd" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="end" android:textColor="#FF6F7666" android:textSize="9sp" android:fontFamily="monospace" />
 </LinearLayout>
