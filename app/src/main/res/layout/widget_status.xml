@@ -93,7 +93,7 @@
             android:gravity="end" android:textColor="#FF6F7666" android:textSize="9sp" android:fontFamily="monospace" />
     </LinearLayout>
 
-    <View android:layout_width="1dp" android:layout_height="match_parent" android:layout_marginStart="12dp"
+    <FrameLayout android:layout_width="1dp" android:layout_height="match_parent" android:layout_marginStart="12dp"
         android:layout_marginEnd="12dp" android:background="#55D4AF37" />
 
     <!-- KANAN: KALENDAR -->
@@ -106,7 +106,7 @@
             <TextView android:id="@+id/w_month" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:text="DISEMBER 2026" android:textColor="#FFF2EBD3" android:textSize="12sp" android:letterSpacing="0.1" android:fontFamily="monospace" android:textStyle="bold" />
         </LinearLayout>
-        <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="9dp" android:background="#33D4AF37" />
+        <FrameLayout android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="9dp" android:background="#33D4AF37" />
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal">
                 <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="ISN" android:textColor="#FF9AA38F" android:textSize="10sp" android:fontFamily="monospace" />
                 <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="SEL" android:textColor="#FF9AA38F" android:textSize="10sp" android:fontFamily="monospace" />
