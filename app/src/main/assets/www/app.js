@@ -447,7 +447,12 @@ function updateWidget() {
     .map(m => ({ d: m.start_date, t: m.meeting_time || '', title: m.title || 'Mesyuarat', loc: m.location || '', at: mAt(m) }));
   const tk = tasks().filter(t => !t.deleted && ((t.start_date || t.due_date || '') <= to) && ((t.due_date || t.start_date || '') >= from || !isDone(t)))
     .slice(0, 120).map(t => ({ title: t.title || '', p: t.project || '', l: t.lead || '', s: t.start_date || '', e: t.due_date || '', done: isDone(t) ? 1 : 0 }));
-  nCall('updateWidget', JSON.stringify({ done: s.done.length, total: s.T.length, late: s.late.length, due7: s.due7.length, next: nx ? `${nx.title} · ${dmy(nx.start_date)} ${nx.meeting_time || ''}` : '', mt, tk }));
+  // v5.24: titik kalendar (bulan lepas → 2 bulan depan): m=mesyuarat, d=due, l=lewat, s=siap
+  const cal = {}, c0 = addDays(T0(), -45), c1 = addDays(T0(), 75);
+  const fl = (k, f) => { if (k && k >= c0 && k <= c1 && !(cal[k] || '').includes(f)) cal[k] = (cal[k] || '') + f; };
+  tasks().filter(t => !t.deleted).forEach(t => fl(t.due_date, isDone(t) ? 's' : isLate(t) ? 'l' : 'd'));
+  meetings().filter(m => !m.deleted).forEach(m => fl(m.start_date, 'm'));
+  nCall('updateWidget', JSON.stringify({ done: s.done.length, total: s.T.length, late: s.late.length, due7: s.due7.length, next: nx ? `${nx.title} · ${dmy(nx.start_date)} ${nx.meeting_time || ''}` : '', mt, tk, cal }));
 }
 
 /* ================= RENDER ================= */
@@ -1578,6 +1583,7 @@ window.__onIntent = () => {
   const sh = N.consumeShared(); if (sh) openPasteEmail(sh, !!P.get('claude_key'));
   if (N.sharedWaGroup && N.sharedWaGroup()) confirmWaImport(N.sharedWaGroup());
   consumePendingVoice();
+  const ot = N.consumeTab ? N.consumeTab() : ''; if (ot) { TAB = ot; if (ot === 'kalendar') { CALSEL = T0(); CALM = null; } render(); window.scrollTo(0, 0); }
   const lm = N.consumeLaunch(); if (lm) { const m = DB.find(x => x.id === lm && !x.deleted); if (m) { TAB = m.type === 'meeting' || !isDone(m) ? 'projek' : 'siap'; render(); m.type === 'meeting' ? openMeetingEditor(m) : openTaskEditor(m); } }
 };
 /* ---------- TEMA: neon (asal) / spy (ejen risikan) ---------- */

@@ -139,6 +139,8 @@ public class MainActivity extends Activity {
             String all = (sub == null ? "" : "SUBJEK: " + sub + "\n\n") + (txt == null ? "" : txt.toString());
             if (!all.trim().isEmpty()) bridge.sharedText = all;
         }
+        String ot = i.getStringExtra("open_tab");
+        if (ot != null && !ot.isEmpty()) { bridge.openTab = ot; i.removeExtra("open_tab"); }
         if ("android.provider.calendar.action.HANDLE_CUSTOM_EVENT".equals(i.getAction())) {
             String u = i.getStringExtra("customAppUri");
             if (u != null && u.startsWith("statuskerja://item/")) bridge.launchMeeting = u.substring("statuskerja://item/".length());

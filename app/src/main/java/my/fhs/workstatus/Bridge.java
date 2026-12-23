@@ -770,6 +770,15 @@ public class Bridge {
     }
 
     @JavascriptInterface
+    public String consumeTab() {
+        String s = openTab;
+        openTab = null;
+        return s == null ? "" : s;
+    }
+
+    public volatile String openTab;
+
+    @JavascriptInterface
     public String consumeLaunch() {
         String s = launchMeeting;
         launchMeeting = null;

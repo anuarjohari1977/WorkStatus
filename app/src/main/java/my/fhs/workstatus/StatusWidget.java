@@ -43,6 +43,42 @@ public class StatusWidget extends AppWidgetProvider {
     private static final int[] SS = {R.id.w_m1_s, R.id.w_m2_s, R.id.w_m3_s};
     private static final int[] CC = {R.id.w_m1_c, R.id.w_m2_c, R.id.w_m3_c};
 
+    private static final int[] CELL = {R.id.w_c0, R.id.w_c1, R.id.w_c2, R.id.w_c3, R.id.w_c4, R.id.w_c5, R.id.w_c6, R.id.w_c7, R.id.w_c8, R.id.w_c9, R.id.w_c10, R.id.w_c11, R.id.w_c12, R.id.w_c13, R.id.w_c14, R.id.w_c15, R.id.w_c16, R.id.w_c17, R.id.w_c18, R.id.w_c19, R.id.w_c20, R.id.w_c21, R.id.w_c22, R.id.w_c23, R.id.w_c24, R.id.w_c25, R.id.w_c26, R.id.w_c27, R.id.w_c28, R.id.w_c29, R.id.w_c30, R.id.w_c31, R.id.w_c32, R.id.w_c33, R.id.w_c34, R.id.w_c35, R.id.w_c36, R.id.w_c37, R.id.w_c38, R.id.w_c39, R.id.w_c40, R.id.w_c41};
+    private static final String[] BULAN = {"JANUARI", "FEBRUARI", "MAC", "APRIL", "MEI", "JUN", "JULAI", "OGOS", "SEPTEMBER", "OKTOBER", "NOVEMBER", "DISEMBER"};
+    private static final int C_GOLD = 0xFFD4AF37, C_AMBER = 0xFFE8A33D;
+
+    /** Kalendar bulan semasa (Isnin dahulu), titik warna seperti tab Kalendar. */
+    private static void renderCal(RemoteViews v, JSONObject j, LocalDate today) {
+        JSONObject cal = j.optJSONObject("cal");
+        if (cal == null) cal = new JSONObject();
+        v.setTextViewText(R.id.w_month, BULAN[today.getMonthValue() - 1] + " " + today.getYear());
+        LocalDate first = today.withDayOfMonth(1);
+        LocalDate start = first.minusDays(first.getDayOfWeek().getValue() - 1);
+        for (int i = 0; i < CELL.length; i++) {
+            LocalDate d = start.plusDays(i);
+            boolean inMonth = d.getMonthValue() == today.getMonthValue();
+            boolean isToday = d.equals(today);
+            String f = cal.optString(d.toString(), "");
+            SpannableStringBuilder sb = new SpannableStringBuilder();
+            span(sb, String.valueOf(d.getDayOfMonth()), isToday ? C_BRASS : inMonth ? C_TEXT : 0xFF555A4E, isToday, 1f);
+            sb.append("\n");
+            int ds = sb.length();
+            if (f.contains("l")) span(sb, "•", C_RED, false, 1.3f);
+            if (f.contains("d")) span(sb, "•", C_GOLD, false, 1.3f);
+            if (f.contains("s")) span(sb, "•", C_GREEN, false, 1.3f);
+            if (f.contains("m")) span(sb, "•", C_AMBER, false, 1.3f);
+            if (sb.length() == ds) span(sb, " ", C_DIM, false, 1.3f);
+            v.setTextViewText(CELL[i], sb);
+            v.setInt(CELL[i], "setBackgroundResource", isToday ? R.drawable.widget_today : inMonth && !f.isEmpty() ? R.drawable.widget_cell : 0);
+        }
+        SpannableStringBuilder lg = new SpannableStringBuilder();
+        span(lg, "● ", C_GOLD, false, 1f); span(lg, "Due  ", C_DIM, false, 1f);
+        span(lg, "● ", C_RED, false, 1f); span(lg, "Lewat  ", C_DIM, false, 1f);
+        span(lg, "● ", C_GREEN, false, 1f); span(lg, "Siap  ", C_DIM, false, 1f);
+        span(lg, "● ", C_AMBER, false, 1f); span(lg, "Mesyuarat", C_DIM, false, 1f);
+        v.setTextViewText(R.id.w_legend, lg);
+    }
+
     @Override
     public void onUpdate(Context c, AppWidgetManager m, int[] ids) {
         render(c);
@@ -134,7 +170,7 @@ public class StatusWidget extends AppWidgetProvider {
             boolean isDone = t.optInt("done") == 1;
             boolean isLate = !isDone && !e.isEmpty() && e.compareTo(todayIso) < 0;
             if (sb.length() > 0) sb.append("\n");
-            span(sb, "● ", isDone ? C_GREEN : isLate ? C_RED : C_BRASS, false, 1f);
+            span(sb, "● ", isDone ? C_GREEN : isLate ? C_RED : C_GOLD, false, 1f);
             span(sb, t.optString("title"), C_TEXT, true, 1f);
             String sub = t.optString("p") + " · " + (t.optString("l").isEmpty() ? "-" : t.optString("l")) + " · " + dmy(s) + " → " + dmy(e);
             sb.append("\n");
@@ -145,11 +181,16 @@ public class StatusWidget extends AppWidgetProvider {
         if (sb.length() == 0 && mt.isEmpty()) span(sb, "Tiada tugasan pada hari ini.", C_DIM, false, 1f);
         v.setTextViewText(R.id.w_tasks, sb);
 
+        renderCal(v, j, today);
+
         LocalTime lt = LocalTime.now();
         v.setTextViewText(R.id.w_upd, "Kemaskini " + pad(lt.getHour()) + ":" + pad(lt.getMinute()));
 
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(c, 9001, open,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        Intent cal = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP).putExtra("open_tab", "kalendar");
+        v.setOnClickPendingIntent(R.id.w_cal, PendingIntent.getActivity(c, 9002, cal,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         m.updateAppWidget(ids, v);
     }
