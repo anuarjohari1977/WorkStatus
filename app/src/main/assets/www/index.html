@@ -14,6 +14,10 @@
       <h1>STATUS KERJA</h1>
       <div class="sub" id="subtitle">// DASHBOARD</div>
     </div>
+    <div class="hdate" id="hdate" aria-label="Hari dan tarikh">
+      <div class="hd-day" id="hdDay"></div>
+      <div class="hd-date" id="hdDate"></div>
+    </div>
     <button class="iconbtn" id="btnMic" title="Arahan suara">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
     </button>
@@ -50,5 +54,19 @@
 
 <script src="mail.js"></script>
 <script src="app.js"></script>
+<script>
+/* Hari (atas) & tarikh DD/MM/YYYY (bawah) di header — dikemas kini setiap minit */
+(function(){
+  var HARI=["Ahad","Isnin","Selasa","Rabu","Khamis","Jumaat","Sabtu"];
+  function p(n){return (n<10?"0":"")+n}
+  function tick(){
+    var d=new Date(), a=document.getElementById("hdDay"), b=document.getElementById("hdDate");
+    if(a) a.textContent=HARI[d.getDay()];
+    if(b) b.textContent=p(d.getDate())+"/"+p(d.getMonth()+1)+"/"+d.getFullYear();
+  }
+  tick(); setInterval(tick,60000);
+  document.addEventListener("visibilitychange",function(){ if(!document.hidden) tick(); });
+})();
+</script>
 </body>
 </html>
