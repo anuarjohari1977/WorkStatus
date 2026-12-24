@@ -31,8 +31,9 @@ html[data-theme="spy"] body::after{content:"";position:fixed;inset:0;pointer-eve
 html[data-theme="spy"] header{background:rgba(8,9,7,.94);border-bottom:1px solid rgba(212,175,55,.18)}
 html[data-theme="spy"] .htitle h1{font-family:var(--mono);font-weight:700;color:var(--brass);letter-spacing:.24em;text-shadow:0 0 10px rgba(212,175,55,.25);position:relative;display:inline-block}
 html[data-theme="spy"] .htitle h1::before{content:"◉ ";color:var(--pink);font-size:.7em;vertical-align:.12em;animation:spyblink 1.6s steps(2) infinite}
-html[data-theme="spy"] .htitle h1::after{content:"SULIT · CONFIDENTIAL";position:absolute;left:calc(100% + 14px);top:50%;transform:translateY(-50%) rotate(-6deg);white-space:nowrap;
-  font-size:10.5px;letter-spacing:.18em;color:var(--pink);border:2px solid var(--pink);padding:3px 7px;border-radius:3px;opacity:.85;text-shadow:none}
+html[data-theme="spy"] .htitle h1::after{content:"CONFIDENTIAL";position:absolute;left:calc(100% + 16px);top:50%;transform:translateY(-50%);white-space:nowrap;
+  font-size:13px;line-height:1;font-weight:900;-webkit-text-stroke:.5px currentColor;letter-spacing:.2em;color:var(--pink);
+  border:2.5px solid var(--pink);padding:5px 10px;border-radius:3px;opacity:.95;text-shadow:none}
 html[data-theme="spy"] .htitle .sub{color:var(--green);letter-spacing:.3em}
 html[data-theme="spy"] .htitle .sub::after{content:"  ▌";animation:spyblink 1s steps(2) infinite}
 html[data-theme="spy"] .iconbtn{color:var(--brass)}
