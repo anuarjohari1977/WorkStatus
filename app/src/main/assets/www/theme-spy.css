@@ -161,7 +161,8 @@ html[data-theme="spy"] .fld input:focus,
 html[data-theme="spy"] .fld textarea:focus,
 html[data-theme="spy"] .fld select:focus{border-color:var(--brass);box-shadow:0 0 0 2px rgba(212,175,55,.18)}
 html[data-theme="spy"] .note{border-radius:2px;border-color:rgba(212,175,55,.25);background:rgba(212,175,55,.04)}
-html[data-theme="spy"] .sugg button{border-radius:2px;border-color:rgba(212,175,55,.3);font-family:var(--mono)}
+html[data-theme="spy"] .sugg button{border:0;border-radius:0;background:none;font-family:var(--mono);letter-spacing:0;color:var(--dim)}
+html[data-theme="spy"] .sugg button:active,html[data-theme="spy"] .sugg button:hover{color:var(--brass)}
 html[data-theme="spy"] .seg button{border-radius:2px}
 html[data-theme="spy"] .popcard{border-radius:3px;background:linear-gradient(180deg,#1A1C13,#0E100B);border:2px solid var(--brass)}
 html[data-theme="spy"] .popcard h3{font-family:var(--mono);letter-spacing:.12em}

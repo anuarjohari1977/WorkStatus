@@ -209,8 +209,11 @@ nav#tabs button[data-tab="analisis"].on .ic{background:var(--gA)}
 .seg button{flex:1}
 .actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
 .actions .sp{flex:1}
-.sugg{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.sugg button{font-size:12px;padding:4px 10px;border-radius:14px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer}
+/* cadangan nama: senarai teks biasa (tanpa kotak), dipisah titik */
+.sugg{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 0;margin-top:6px;line-height:1.5}
+.sugg button{font-size:12.5px;padding:3px 4px;border:0;border-radius:0;background:none;color:var(--dim);cursor:pointer;text-align:left}
+.sugg button:not(:last-child)::after{content:"·";margin-left:8px;color:var(--dim2)}
+.sugg button:active,.sugg button:hover{color:var(--cyan);text-decoration:underline}
 .note{font-size:13px;color:var(--dim);line-height:1.5;background:rgba(0,229,255,.05);border:1px solid rgba(0,229,255,.2);border-radius:10px;padding:10px 12px;margin:8px 0}
 .note.warn{background:rgba(255,176,32,.06);border-color:rgba(255,176,32,.35);color:#E7CF9E}
 .status-ok{color:var(--green);font-family:var(--mono);font-size:12.5px}
