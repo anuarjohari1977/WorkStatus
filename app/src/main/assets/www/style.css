@@ -601,3 +601,6 @@ label.btn{cursor:pointer;display:inline-flex;align-items:center}
 .hweek .hw-n{font-size:20px;font-weight:700;color:var(--cyan)}
 .hweek:active{background:rgba(212,175,55,.2)}
 @media (max-width:420px){.hweek{padding:2px 5px;min-width:34px}.hweek .hw-n{font-size:15px}.hweek .hw-l{font-size:7px}}
+/* v5.32 tarikh rapat ke kotak minggu */
+.hdate{margin-right:0;padding-right:8px;flex:none}
+.hweek{margin-left:0;flex:none}
