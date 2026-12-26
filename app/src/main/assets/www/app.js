@@ -966,10 +966,10 @@ function bindSugg(sh) { sh.querySelectorAll('[data-sg]').forEach(b => b.onclick 
 function openTaskEditor(t) {
   const isNew = !t; t = t || { id: newId(), type: 'task', status: 'IN_PROGRESS', start_date: T0(), due_date: '' };
   openSheet(isNew ? 'TASK BARU' : 'EDIT TASK', `<div class="mgrid"><div class="mleft">
-    <div class="fld"><label>1. Projek *</label><input id="f_project" value="${esc(t.project)}">${suggest('project', 'f_project')}</div>
-    <div class="fld"><label>2. Subprojek</label><input id="f_sub" value="${esc(t.subproject)}">${suggest('subproject', 'f_sub')}</div>
+    <div class="fld"><label>1. Projek *</label><input id="f_project" value="${esc(t.project)}"></div>
+    <div class="fld"><label>2. Subprojek</label><input id="f_sub" value="${esc(t.subproject)}"></div>
     <div class="fld"><label>Tugasan / Task *</label><input id="f_title" value="${esc(t.title)}"></div>
-    <div class="fld"><label>Lead</label><input id="f_lead" value="${esc(t.lead)}">${suggest('lead', 'f_lead')}</div>
+    <div class="fld"><label>Lead</label><input id="f_lead" value="${esc(t.lead)}"></div>
     <div class="g2"><div class="fld"><label>3. Tarikh Mula</label><input type="date" id="f_start" value="${esc(t.start_date)}"></div>
       <div class="fld"><label>Tarikh Due</label><input type="date" id="f_due" value="${esc(t.due_date)}"></div></div>
     <div class="fld"><label>4. Noted</label><textarea id="f_notes">${esc(t.notes)}</textarea></div>
