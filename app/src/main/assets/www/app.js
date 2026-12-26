@@ -594,6 +594,49 @@ function groupByProject(T) {
 const searchBox = ph => `<div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
     <input id="q" placeholder="${ph}" value="${esc(QUERY)}"></div>`;
 
+/* ---------- TIMEPLAN (v5.26): Gantt mingguan Isnin–Ahad, milestone = projek, bar = tugasan ---------- */
+let PVIEW = '', tpScroll = null;
+function timePlan(T) {
+  const W = 104, DW = W / 7, LBL = 132, DAY = 864e5;
+  const rows = T.map(t => { const s = toDate(t.start_date || t.due_date), e = toDate(t.due_date || t.start_date); return s && e ? { t, s: s <= e ? s : e, e: s <= e ? e : s } : null; }).filter(Boolean);
+  const noDate = T.length - rows.length;
+  if (!rows.length) return '<div class="empty">Tiada tugasan bertarikh untuk dipaparkan dalam timeplan.</div>';
+  const today = toDate(T0());
+  let min = new Date(Math.min(today, ...rows.map(r => r.s))), max = new Date(Math.max(today, ...rows.map(r => r.e)));
+  const start = new Date(min); start.setDate(start.getDate() - ((start.getDay() + 6) % 7)); // Isnin
+  let weeks = Math.ceil(((max - start) / DAY + 1) / 7); weeks = Math.min(Math.max(weeks, 4), 78);
+  const span = weeks * W, x = d => Math.round((d - start) / DAY) * DW;
+  const dm = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  const wkNo = d => { const t = new Date(d); t.setDate(t.getDate() + 3 - ((t.getDay() + 6) % 7)); const y1 = new Date(t.getFullYear(), 0, 4); return 1 + Math.round(((t - y1) / DAY - 3 + ((y1.getDay() + 6) % 7)) / 7); };
+  const grid = `background-image:repeating-linear-gradient(90deg,transparent 0 ${W - 1}px,rgba(212,175,55,.14) ${W - 1}px ${W}px)`;
+  const todayLine = today >= start && x(today) <= span ? `<i class="tp-now" style="left:${x(today) + DW / 2}px"></i>` : '';
+  // 1) garis masa mingguan
+  let wk = '';
+  for (let i = 0; i < weeks; i++) { const a = new Date(start); a.setDate(a.getDate() + i * 7); const b = new Date(a); b.setDate(b.getDate() + 6);
+    const cur = today >= a && today <= b;
+    wk += `<div class="tp-wk ${cur ? 'cur' : ''}" style="width:${W}px"><b>${BLN3[a.getMonth()]} · M${wkNo(a)}</b><span>${dm(a)} – ${dm(b)}</span></div>`; }
+  // 2) milestone = tajuk projek, pada tarikh tamat projek
+  const byP = {}; rows.forEach(r => { const p = r.t.project || '(Tiada Projek)'; (byP[p] = byP[p] || []).push(r); });
+  const ms = Object.keys(byP).map(p => ({ p, d: new Date(Math.max(...byP[p].map(r => r.e))) })).sort((a, b) => a.d - b.d);
+  const LV = 3, LH = 34, MSH = LV * LH + 20;
+  const flags = ms.map((m, i) => { const lv = i % LV, left = x(m.d) + DW / 2, top = lv * LH + 8;
+    return `<div class="tp-ms ${m.d < today ? 'past' : ''}" style="left:${left}px;top:${top}px;height:${MSH - top}px"><i class="pole"></i><i class="flag"></i><div class="mt"><b>${esc(m.p)}</b><span>${dm(m.d)}/${m.d.getFullYear()}</span></div></div>`; }).join('');
+  // 3) + 4) tajuk tugasan & bar tarikh mula–tamat, dikumpul ikut projek
+  const body = Object.keys(byP).sort().map(p => {
+    const R = byP[p].sort((a, b) => a.s - b.s), ps = new Date(Math.min(...R.map(r => r.s))), pe = new Date(Math.max(...R.map(r => r.e)));
+    return `<div class="tp-row ph"><div class="tp-lbl" style="width:${LBL}px">▣ ${esc(p)}</div><div class="tp-trk" style="width:${span}px;${grid}">${todayLine}<i class="tp-pbar" style="left:${x(ps)}px;width:${x(pe) + DW - x(ps)}px"></i></div></div>` +
+      R.map(r => { const st = isLate(r.t) ? 'late' : 'ip', w = Math.max(x(r.e) + DW - x(r.s), 6);
+        return `<div class="tp-row" data-tid="${esc(r.t.id)}"><div class="tp-lbl" style="width:${LBL}px" title="${esc(r.t.title)}">${esc(r.t.title)}</div>
+          <div class="tp-trk" style="width:${span}px;${grid}">${todayLine}<div class="tp-bar ${st}" style="left:${x(r.s)}px;width:${w}px"><span>${dm(r.s)} – ${dm(r.e)}</span></div></div></div>`; }).join('');
+  }).join('');
+  return `<div class="tp"><div class="tp-scroll" data-today="${Math.max(0, x(today) - 2 * W)}"><div style="width:${LBL + span}px">
+    <div class="tp-row msr"><div class="tp-lbl" style="width:${LBL}px;height:${MSH}px">MILESTONE</div><div class="tp-trk" style="width:${span}px;height:${MSH}px">${flags}</div></div>
+    <div class="tp-row wkr"><div class="tp-lbl" style="width:${LBL}px">MINGGU<br><small>Isnin – Ahad</small></div><div class="tp-trk" style="width:${span}px;display:flex">${wk}</div></div>
+    ${body}
+  </div></div>
+  <div class="tp-lg"><span><i style="background:var(--cyan)"></i>In progress</span><span><i style="background:var(--red)"></i>Lewat</span><span><i class="f"></i>Milestone (tamat projek)</span><span><i style="background:var(--red);width:2px"></i>Hari ini</span>${noDate ? `<span>· ${noDate} tugasan tanpa tarikh</span>` : ''}</div></div>`;
+}
+
 /* PROJEK: hanya kerja yang belum selesai (task DONE & mesyuarat selesai dipindah ke tab Siap) */
 function vProjek() {
   if (!['all', 'ip', 'late'].includes(FILTER)) FILTER = 'all';
@@ -608,8 +651,9 @@ function vProjek() {
     ${nDone ? `<button class="chip" data-goto="siap" style="margin-left:auto;border-color:#1F6B4E;color:var(--green)">✓ ${nDone} selesai → Siap</button>` : ''}</div>
   <div class="split2">
     <div class="col">
-      <div class="colhead t">▣ TUGASAN <span class="cnt">${T.length}</span></div>
-      ${groupByProject(T) || `<div class="empty">${tasks().length ? (QUERY || FILTER !== 'all' ? 'Tiada padanan.' : 'Semua task sudah siap ✓') : 'Belum ada task.<br>Tekan + untuk tambah.'}</div>`}
+      <div class="colhead t">▣ TUGASAN <span class="cnt">${T.length}</span>
+        <span class="pvt"><button class="${PVIEW !== 'plan' ? 'on' : ''}" data-pview="list">☰ Senarai</button><button class="${PVIEW === 'plan' ? 'on' : ''}" data-pview="plan">▤ Timeplan</button></span></div>
+      ${PVIEW === 'plan' && T.length ? timePlan(T) : ''}${PVIEW === 'plan' && T.length ? '' : groupByProject(T) || `<div class="empty">${tasks().length ? (QUERY || FILTER !== 'all' ? 'Tiada padanan.' : 'Semua task sudah siap ✓') : 'Belum ada task.<br>Tekan + untuk tambah.'}</div>`}
     </div>
     <div class="col vdiv">
       <div class="colhead m">◷ MESYUARAT <span class="cnt">${M.length}</span></div>
@@ -839,6 +883,8 @@ function bindView() {
   v.querySelectorAll('[data-mid]').forEach(el => el.onclick = () => { const t = DB.find(x => x.id === el.dataset.mid); if (t) openMeetingEditor(t); });
   v.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { FILTER = b.dataset.filter; render(); });
   v.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => { TAB = b.dataset.goto; render(); window.scrollTo(0, 0); });
+  v.querySelectorAll('[data-pview]').forEach(b => b.onclick = () => { PVIEW = b.dataset.pview; P.set('pview', PVIEW); render(); });
+  const tps = v.querySelector('.tp-scroll'); if (tps) { if (tpScroll == null) tpScroll = +tps.dataset.today || 0; tps.scrollLeft = tpScroll; tps.onscroll = () => { tpScroll = tps.scrollLeft; }; }
   v.querySelectorAll('[data-doneby]').forEach(b => b.onclick = () => { DONEBY = b.dataset.doneby; render(); });
   v.querySelectorAll('[data-range]').forEach(b => b.onclick = () => { ARANGE = +b.dataset.range; render(); });
   v.querySelectorAll('[data-day]').forEach(b => b.onclick = () => { CALSEL = b.dataset.day; render(); });
@@ -1597,6 +1643,7 @@ function init() {
   // v5.17: tema baharu Ejen Risikan diaktifkan sekali (boleh ditukar di Tetapan → TEMA)
   if (P.get('mig_theme_spy') !== '1') { P.set('mig_theme_spy', '1'); if (!P.get('theme')) P.set('theme', 'spy'); }
   applyTheme(P.get('theme'));
+  PVIEW = P.get('pview') || 'list';
   loadLocal();
   document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { TAB = b.dataset.tab; render(); window.scrollTo(0, 0); });
   $('#btnSync').onclick = () => { sync(true); if (N && P.get('imap_host')) scanEmail(false); };
