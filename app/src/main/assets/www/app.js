@@ -626,8 +626,10 @@ function timePlan(T) {
   // 2) milestone = tajuk projek, pada tarikh tamat projek
   const byP = {}; rows.forEach(r => { const p = r.t.project || '(Tiada Projek)'; (byP[p] = byP[p] || []).push(r); });
   const ms = Object.keys(byP).map(p => ({ p, d: new Date(Math.max(...byP[p].map(r => r.e))) })).sort((a, b) => a.d - b.d);
-  const LV = 3, LH = 34, MSH = LV * LH + 20;
-  const flags = ms.map((m, i) => { const lv = i % LV, left = x(m.d) + DW / 2, top = lv * LH + 8;
+  // susun bendera ikut aras supaya label tidak bertindih
+  const ends = [], lvOf = ms.map(m => { const l = x(m.d) + DW / 2, w = Math.max(m.p.length * 8.5, 84) + 26; let k = ends.findIndex(e => e < l - 4); if (k < 0) { k = ends.length; ends.push(0); } ends[k] = l + w; return k; });
+  const LV = Math.max(3, ends.length), LH = 34, MSH = LV * LH + 20;
+  const flags = ms.map((m, i) => { const lv = lvOf[i], left = x(m.d) + DW / 2, top = lv * LH + 8;
     return `<div class="tp-ms ${m.d < today ? 'past' : ''}" style="left:${left}px;top:${top}px;height:${MSH - top}px"><i class="pole"></i><i class="flag"></i><div class="mt"><b>${esc(m.p)}</b><span>${dm(m.d)}/${m.d.getFullYear()}</span></div></div>`; }).join('');
   // 3) + 4) tajuk tugasan & bar tarikh mula–tamat, dikumpul ikut projek
   const body = Object.keys(byP).sort().map(p => {
