@@ -604,6 +604,46 @@ const searchBox = ph => `<div class="search"><svg viewBox="0 0 24 24" fill="none
 
 /* ---------- TIMEPLAN (v5.26): Gantt mingguan Isnin–Ahad, milestone = projek, bar = tugasan ---------- */
 let PVIEW = '', tpScroll = null;
+function isoWeek(d) { const t = new Date(d); t.setDate(t.getDate() + 3 - ((t.getDay() + 6) % 7)); const y1 = new Date(t.getFullYear(), 0, 4); return 1 + Math.round(((t - y1) / 864e5 - 3 + ((y1.getDay() + 6) % 7)) / 7); }
+/* v5.30: paparan MINGGUAN — tekan kolum minggu dalam Timeplan */
+function weekHtml(monIso) {
+  const mon = toDate(monIso), sun = toDate(addDays(monIso, 6)), today = T0(), DAY = 864e5;
+  const dm = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
+  const days = [...Array(7)].map((_, i) => addDays(monIso, i));
+  const HR = ['ISN', 'SEL', 'RAB', 'KHA', 'JUM', 'SAB', 'AHD'];
+  const col = `background-image:repeating-linear-gradient(90deg,transparent 0 calc(100%/7 - 1px),rgba(46,196,166,.18) calc(100%/7 - 1px) calc(100%/7))`;
+  const ti = days.indexOf(today), nowLine = ti >= 0 ? `<i class="tp-now" style="left:calc(${(ti + .5) * 100 / 7}% - 1px)"></i>` : '';
+  const rows = tasks().map(t => { const a = toDate(t.start_date || t.due_date), b = toDate(t.due_date || t.start_date); if (!a || !b) return null; const s0 = a <= b ? a : b, e0 = a <= b ? b : a; return s0 <= sun && e0 >= mon ? { t, s: s0, e: e0 } : null; }).filter(Boolean);
+  const M = meetings().filter(m => !m.deleted && m.start_date >= monIso && m.start_date <= days[6]).sort((a, b) => mAt(a) - mAt(b));
+  const byP = {}; rows.forEach(r => { const p = r.t.project || '(Tiada Projek)'; (byP[p] = byP[p] || []).push(r); });
+  const body = Object.keys(byP).sort().map(p => `<div class="tp-row ph"><div class="tp-lbl wl">▣ ${esc(p)}</div><div class="tp-trk wt" style="${col}">${nowLine}</div></div>` +
+    byP[p].sort((a, b) => a.s - b.s).map(r => {
+      const cs = r.s < mon ? mon : r.s, ce = r.e > sun ? sun : r.e, i0 = Math.round((cs - mon) / DAY), i1 = Math.round((ce - mon) / DAY);
+      const st = isDone(r.t) ? 'done' : isLate(r.t) ? 'late' : 'ip';
+      return `<div class="tp-row" data-wtid="${esc(r.t.id)}"><div class="tp-lbl wl">${esc(r.t.title)}${r.t.lead ? `<small>${esc(r.t.lead)}</small>` : ''}</div>
+        <div class="tp-trk wt" style="${col}">${nowLine}<div class="tp-bar ${st}" style="left:calc(${i0 * 100 / 7}% + 2px);width:calc(${(i1 - i0 + 1) * 100 / 7}% - 4px)"><span>${r.s < mon ? '◂ ' : ''}${dm(r.s)} – ${dm(r.e)}${r.e > sun ? ' ▸' : ''}</span></div></div></div>`;
+    }).join('')).join('');
+  const mrow = M.length ? `<div class="tp-row ph"><div class="tp-lbl wl">◷ MESYUARAT</div><div class="tp-trk wt" style="${col}">${nowLine}</div></div>
+    <div class="tp-row"><div class="tp-lbl wl" style="color:var(--dim)">${M.length} mesyuarat</div><div class="tp-trk wt wm" style="${col}">${days.map((d, i) => `<div class="wday">${M.filter(m => m.start_date === d).map(m => `<div class="wmt" data-wmid="${esc(m.id)}"><b>${esc(m.meeting_time || '--:--')}</b>${esc(m.title)}</div>`).join('')}</div>`).join('')}</div></div>` : '';
+  return `<div class="wknav"><button class="btn ghost" data-wnav="-7">‹ Minggu lepas</button><button class="btn ghost" data-wnav="0">Minggu ini</button><button class="btn ghost" data-wnav="7">Minggu depan ›</button></div>
+  <div class="tp wk"><div class="tp-row wkr"><div class="tp-lbl wl">M${isoWeek(mon)}<br><small>${dm(mon)} – ${dm(sun)}</small></div><div class="tp-trk wt" style="display:flex">${days.map((d, i) => `<div class="tp-wk ${d === today ? 'cur' : ''}" style="flex:1"><b>${HR[i]}</b><span>${dm(toDate(d))}</span></div>`).join('')}</div></div>
+  ${body || ''}${mrow}${!body && !mrow ? '<div class="empty" style="padding:20px">Tiada tugasan atau mesyuarat pada minggu ini.</div>' : ''}
+  <div class="tp-lg"><span><i style="background:var(--cyan)"></i>In progress</span><span><i style="background:var(--red)"></i>Lewat</span><span><i style="background:var(--green)"></i>Siap</span><span>◂ ▸ bersambung minggu lain</span></div></div>`;
+}
+function openWeek(monIso) {
+  let cur = monIso;
+  const title = () => `PAPARAN MINGGUAN · ${dmy(cur)} – ${dmy(addDays(cur, 6))}`;
+  openSheet(title(), '<div class="wkbody"></div>', (sh, close) => {
+    const draw = () => {
+      sh.querySelector('h2').firstChild.textContent = title();
+      const b = sh.querySelector('.wkbody'); b.innerHTML = weekHtml(cur);
+      b.querySelectorAll('[data-wnav]').forEach(x => x.onclick = () => { const k = +x.dataset.wnav; if (!k) { const t = toDate(T0()); t.setDate(t.getDate() - ((t.getDay() + 6) % 7)); cur = iso(t); } else cur = addDays(cur, k); draw(); });
+      b.querySelectorAll('[data-wtid]').forEach(x => x.onclick = () => { const t = DB.find(z => z.id === x.dataset.wtid); if (t) { close(); openTaskEditor(t); } });
+      b.querySelectorAll('[data-wmid]').forEach(x => x.onclick = () => { const t = DB.find(z => z.id === x.dataset.wmid); if (t) { close(); openMeetingEditor(t); } });
+    };
+    draw();
+  }, 'wide');
+}
 function timePlan(T) {
   const W = 104, DW = W / 7, LBL = 132, DAY = 864e5;
   const rows = T.map(t => { const s = toDate(t.start_date || t.due_date), e = toDate(t.due_date || t.start_date); return s && e ? { t, s: s <= e ? s : e, e: s <= e ? e : s } : null; }).filter(Boolean);
@@ -615,14 +655,14 @@ function timePlan(T) {
   let weeks = Math.ceil(((max - start) / DAY + 1) / 7); weeks = Math.min(Math.max(weeks, 4), 78);
   const span = weeks * W, x = d => Math.round((d - start) / DAY) * DW;
   const dm = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}`;
-  const wkNo = d => { const t = new Date(d); t.setDate(t.getDate() + 3 - ((t.getDay() + 6) % 7)); const y1 = new Date(t.getFullYear(), 0, 4); return 1 + Math.round(((t - y1) / DAY - 3 + ((y1.getDay() + 6) % 7)) / 7); };
+  const wkNo = isoWeek;
   const grid = `background-image:repeating-linear-gradient(90deg,transparent 0 ${W - 1}px,rgba(212,175,55,.14) ${W - 1}px ${W}px)`;
   const todayLine = today >= start && x(today) <= span ? `<i class="tp-now" style="left:${x(today) + DW / 2}px"></i>` : '';
   // 1) garis masa mingguan
   let wk = '';
   for (let i = 0; i < weeks; i++) { const a = new Date(start); a.setDate(a.getDate() + i * 7); const b = new Date(a); b.setDate(b.getDate() + 6);
     const cur = today >= a && today <= b;
-    wk += `<div class="tp-wk ${cur ? 'cur' : ''}" style="width:${W}px"><b>${BLN3[a.getMonth()]} · M${wkNo(a)}</b><span>${dm(a)} – ${dm(b)}</span></div>`; }
+    wk += `<div class="tp-wk ${cur ? 'cur' : ''}" data-wk="${iso(a)}" style="width:${W}px"><b>${BLN3[a.getMonth()]} · M${wkNo(a)}</b><span>${dm(a)} – ${dm(b)}</span></div>`; }
   // 2) milestone = tajuk projek, pada tarikh tamat projek
   const byP = {}; rows.forEach(r => { const p = r.t.project || '(Tiada Projek)'; (byP[p] = byP[p] || []).push(r); });
   const ms = Object.keys(byP).map(p => ({ p, d: new Date(Math.max(...byP[p].map(r => r.e))) })).sort((a, b) => a.d - b.d);
@@ -893,6 +933,7 @@ function bindView() {
   v.querySelectorAll('[data-mid]').forEach(el => el.onclick = () => { const t = DB.find(x => x.id === el.dataset.mid); if (t) openMeetingEditor(t); });
   v.querySelectorAll('[data-filter]').forEach(b => b.onclick = () => { FILTER = b.dataset.filter; render(); });
   v.querySelectorAll('[data-goto]').forEach(b => b.onclick = () => { TAB = b.dataset.goto; render(); window.scrollTo(0, 0); });
+  v.querySelectorAll('[data-wk]').forEach(b => b.onclick = e => { e.stopPropagation(); openWeek(b.dataset.wk); });
   v.querySelectorAll('[data-pview]').forEach(b => b.onclick = () => { PVIEW = b.dataset.pview; P.set('pview', PVIEW); render(); });
   const tps = v.querySelector('.tp-scroll'); if (tps) { if (tpScroll == null) tpScroll = +tps.dataset.today || 0; tps.scrollLeft = tpScroll; tps.onscroll = () => { tpScroll = tps.scrollLeft; }; }
   v.querySelectorAll('[data-doneby]').forEach(b => b.onclick = () => { DONEBY = b.dataset.doneby; render(); });

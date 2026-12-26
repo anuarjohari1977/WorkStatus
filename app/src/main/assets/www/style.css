@@ -578,3 +578,19 @@ label.btn{cursor:pointer;display:inline-flex;align-items:center}
 .tp-lg i{display:inline-block;width:12px;height:8px;border-radius:2px}
 .tp-lg i.f{width:0;height:0;border-radius:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:9px solid #2ec4a6}
 .dashsplit{margin-bottom:14px;align-items:stretch}.dashsplit .panel{margin-bottom:0;height:100%;box-sizing:border-box}
+
+/* v5.30 paparan mingguan */
+.tp-wk[data-wk]{cursor:pointer}
+.tp-wk[data-wk]:active{background:rgba(46,196,166,.35)}
+.tp.wk .tp-lbl.wl{width:150px;flex:none}
+.tp.wk .tp-lbl small{display:block;color:var(--dim);font-size:10.5px;margin-top:2px}
+.tp.wk .tp-trk.wt{flex:1;min-width:0}
+.tp.wk .tp-row[data-wtid]{cursor:pointer;min-height:40px}
+.tp-bar.done{background:var(--green)}
+.tp.wk .tp-bar span{overflow:hidden;text-overflow:ellipsis}
+.tp.wk .tp-bar{overflow:hidden}
+.wm{display:flex}
+.wday{flex:1;min-width:0;padding:4px 2px;display:flex;flex-direction:column;gap:3px}
+.wmt{background:rgba(232,163,61,.18);border-left:3px solid var(--amber);padding:3px 4px;font-size:10.5px;line-height:1.2;color:var(--text);cursor:pointer;overflow:hidden;word-break:break-word}
+.wmt b{display:block;font-family:var(--mono);color:var(--amber);font-size:10px}
+.wknav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:10px}
