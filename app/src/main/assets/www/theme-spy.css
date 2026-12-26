@@ -213,3 +213,5 @@ html[data-theme="spy"] .mini{border-radius:2px;background:#0F110C;font-family:va
 html[data-theme="spy"] .kpi b,
 html[data-theme="spy"] .mini b{font-family:var(--mono)}
 html[data-theme="spy"] .li .t{font-family:var(--mono)}
+html[data-theme="spy"] .hweek .hw-n{color:var(--green)}
+html[data-theme="spy"] .hweek .hw-l{color:var(--brass)}

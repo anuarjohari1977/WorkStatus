@@ -594,3 +594,10 @@ label.btn{cursor:pointer;display:inline-flex;align-items:center}
 .wmt{background:rgba(232,163,61,.18);border-left:3px solid var(--amber);padding:3px 4px;font-size:10.5px;line-height:1.2;color:var(--text);cursor:pointer;overflow:hidden;word-break:break-word}
 .wmt b{display:block;font-family:var(--mono);color:var(--amber);font-size:10px}
 .wknav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-bottom:10px}
+
+/* v5.31 nombor minggu di header */
+.hweek{display:flex;flex-direction:column;align-items:center;justify-content:center;margin:0 8px 0 0;padding:3px 9px;border:1px solid rgba(212,175,55,.55);font-family:var(--mono);line-height:1.1;cursor:pointer;min-width:44px}
+.hweek .hw-l{font-size:9px;letter-spacing:.14em;color:var(--dim)}
+.hweek .hw-n{font-size:20px;font-weight:700;color:var(--cyan)}
+.hweek:active{background:rgba(212,175,55,.2)}
+@media (max-width:420px){.hweek{padding:2px 5px;min-width:34px}.hweek .hw-n{font-size:15px}.hweek .hw-l{font-size:7px}}

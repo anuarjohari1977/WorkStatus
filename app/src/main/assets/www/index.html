@@ -18,6 +18,10 @@
       <div class="hd-day" id="hdDay"></div>
       <div class="hd-date" id="hdDate"></div>
     </div>
+    <div class="hweek" id="hweek" title="Minggu semasa — tekan untuk paparan mingguan">
+      <div class="hw-l">MINGGU</div>
+      <div class="hw-n" id="hwNum">--</div>
+    </div>
     <button class="iconbtn" id="btnMic" title="Arahan suara">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
     </button>
@@ -63,8 +67,12 @@
     var d=new Date(), a=document.getElementById("hdDay"), b=document.getElementById("hdDate");
     if(a) a.textContent=HARI[d.getDay()];
     if(b) b.textContent=p(d.getDate())+"/"+p(d.getMonth()+1)+"/"+d.getFullYear();
+    var w=document.getElementById("hwNum");
+    if(w){ var t=new Date(d.getFullYear(),d.getMonth(),d.getDate()); t.setDate(t.getDate()+3-((t.getDay()+6)%7)); var y1=new Date(t.getFullYear(),0,4); w.textContent=1+Math.round(((t-y1)/864e5-3+((y1.getDay()+6)%7))/7); }
   }
   tick(); setInterval(tick,60000);
+  var hw=document.getElementById("hweek");
+  if(hw) hw.onclick=function(){ if(typeof openWeek==="function"){ var t=new Date(); t.setDate(t.getDate()-((t.getDay()+6)%7)); openWeek(t.getFullYear()+"-"+p(t.getMonth()+1)+"-"+p(t.getDate())); } };
   document.addEventListener("visibilitychange",function(){ if(!document.hidden) tick(); });
 })();
 </script>
