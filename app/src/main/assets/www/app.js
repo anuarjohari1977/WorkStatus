@@ -481,7 +481,9 @@ function vDashboard() {
   const nToday = up.filter(m => m.start_date === T0()).length, mWeek = up.filter(m => m.start_date <= wkEnd).length;
   const mMonth = meetings().filter(m => (m.start_date || '').startsWith(mon)).length;
   const d = new Date();
+  const TP = tasks().filter(t => !isDone(t));
   return `
+  ${TP.length ? `<div class="panel cy"><div class="ptitle">Timeplan</div>${timePlan(TP)}</div>` : ''}
   <div class="panel cy">
     <div class="ptitle">Ringkasan · ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}</div>
     <div class="split2">
@@ -517,14 +519,20 @@ function vDashboard() {
     <div class="kpi" style="border-color:var(--amber)"><b style="color:var(--amber)">${s.due7.length}</b><span>DUE 7 HARI</span></div>
     <div class="kpi" style="border-color:var(--green)"><b style="color:var(--green)">${s.doneMonth.length}</b><span>SIAP BULAN INI</span></div>
   </div>
-  <div class="panel cy"><div class="ptitle">Progress Projek</div>
-    ${s.byProject.length ? s.byProject.map(p => `<div class="prow"><div class="top"><span class="n">${esc(p.n)}</span><span class="f" style="color:var(--cyan)">${p.done}/${p.total}&nbsp;&nbsp;${Math.round(p.done * 100 / p.total)}%</span></div><div class="bar"><i style="width:${p.done * 100 / p.total}%"></i></div></div>`).join('') : '<div class="empty">Tiada data</div>'}
+  <div class="split2 dashsplit">
+    <div class="col">
+    <div class="panel cy"><div class="ptitle">Progress Projek</div>
+      ${s.byProject.length ? s.byProject.map(p => `<div class="prow"><div class="top"><span class="n">${esc(p.n)}</span><span class="f" style="color:var(--cyan)">${p.done}/${p.total}&nbsp;&nbsp;${Math.round(p.done * 100 / p.total)}%</span></div><div class="bar"><i style="width:${p.done * 100 / p.total}%"></i></div></div>`).join('') : '<div class="empty">Tiada data</div>'}
+    </div>
+    </div>
+    <div class="col">
+    <div class="panel am"><div class="ptitle">Due 7 Hari</div>
+      ${s.due7.length ? s.due7.map(t => `<div class="li" data-tid="${esc(t.id)}"><i class="d" style="background:var(--amber)"></i><div class="b"><div class="t">${esc(t.title)}</div><div class="s">${esc(t.project)} · ${esc(t.subproject || '-')} · ${esc(t.lead || '-')}</div></div><span class="r" style="color:var(--amber)">${daysBetween(T0(), t.due_date)}h</span></div>`).join('') : '<div class="empty">Tiada task due minggu ini</div>'}
+    </div>
+    </div>
   </div>
   <div class="panel pk"><div class="ptitle">Prestasi Lead</div>
     ${s.byLead.length ? s.byLead.map(p => `<div class="prow"><div class="top"><span class="n">${esc(p.n)}</span><span class="f" style="color:var(--pink)">${p.done}/${p.total}&nbsp;&nbsp;${Math.round(p.done * 100 / p.total)}%</span></div><div class="bar pk"><i style="width:${p.done * 100 / p.total}%"></i></div></div>`).join('') : '<div class="empty">Tiada lead</div>'}
-  </div>
-  <div class="panel am"><div class="ptitle">Due 7 Hari</div>
-    ${s.due7.length ? s.due7.map(t => `<div class="li" data-tid="${esc(t.id)}"><i class="d" style="background:var(--amber)"></i><div class="b"><div class="t">${esc(t.title)}</div><div class="s">${esc(t.project)} · ${esc(t.subproject || '-')} · ${esc(t.lead || '-')}</div></div><span class="r" style="color:var(--amber)">${daysBetween(T0(), t.due_date)}h</span></div>`).join('') : '<div class="empty">Tiada task due minggu ini</div>'}
   </div>
   <div class="panel rd"><div class="ptitle">Lewat</div>
     ${s.late.length ? s.late.map(t => `<div class="li" data-tid="${esc(t.id)}"><i class="d" style="background:var(--red)"></i><div class="b"><div class="t">${esc(t.title)}</div><div class="s">${esc(t.project)} · ${esc(t.lead || '-')} · due ${dmy(t.due_date)}</div></div><span class="r" style="color:var(--red)">${daysBetween(t.due_date, T0())}h</span></div>`).join('') : '<div class="empty">Tiada task lewat ✓</div>'}
@@ -649,11 +657,11 @@ function vProjek() {
   return `${searchBox('Cari projek, task, lead, mesyuarat...')}
   <div class="chips">${chips.map(([k, l]) => `<button class="chip ${FILTER === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}
     ${nDone ? `<button class="chip" data-goto="siap" style="margin-left:auto;border-color:#1F6B4E;color:var(--green)">✓ ${nDone} selesai → Siap</button>` : ''}</div>
+  ${T.length ? `<div class="panel cy" style="margin-bottom:14px"><div class="ptitle">Timeplan</div>${timePlan(T)}</div>` : ''}
   <div class="split2">
     <div class="col">
-      <div class="colhead t">▣ TUGASAN <span class="cnt">${T.length}</span>
-        <span class="pvt"><button class="${PVIEW !== 'plan' ? 'on' : ''}" data-pview="list">☰ Senarai</button><button class="${PVIEW === 'plan' ? 'on' : ''}" data-pview="plan">▤ Timeplan</button></span></div>
-      ${PVIEW === 'plan' && T.length ? timePlan(T) : ''}${PVIEW === 'plan' && T.length ? '' : groupByProject(T) || `<div class="empty">${tasks().length ? (QUERY || FILTER !== 'all' ? 'Tiada padanan.' : 'Semua task sudah siap ✓') : 'Belum ada task.<br>Tekan + untuk tambah.'}</div>`}
+      <div class="colhead t">▣ TUGASAN <span class="cnt">${T.length}</span></div>
+      ${groupByProject(T) || `<div class="empty">${tasks().length ? (QUERY || FILTER !== 'all' ? 'Tiada padanan.' : 'Semua task sudah siap ✓') : 'Belum ada task.<br>Tekan + untuk tambah.'}</div>`}
     </div>
     <div class="col vdiv">
       <div class="colhead m">◷ MESYUARAT <span class="cnt">${M.length}</span></div>

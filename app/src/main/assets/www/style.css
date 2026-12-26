@@ -577,3 +577,4 @@ label.btn{cursor:pointer;display:inline-flex;align-items:center}
 .tp-lg span{display:inline-flex;align-items:center;gap:5px}
 .tp-lg i{display:inline-block;width:12px;height:8px;border-radius:2px}
 .tp-lg i.f{width:0;height:0;border-radius:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:9px solid #2ec4a6}
+.dashsplit{margin-bottom:14px;align-items:stretch}.dashsplit .panel{margin-bottom:0;height:100%;box-sizing:border-box}
