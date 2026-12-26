@@ -961,13 +961,23 @@ function openSheet(title, html, onMount, cls) {
 }
 const opts = key => [...new Set(tasks().concat(meetings()).map(t => t[key]).filter(Boolean))].sort();
 const suggest = (key, target) => `<div class="sugg">${opts(key).slice(0, 12).map(o => `<button type="button" data-sg="${target}">${esc(o)}</button>`).join('')}</div>`;
+function bindCombo(inp, getList) {
+  const box = inp.parentElement, list = box.querySelector('.cb-list');
+  const show = all => { const q = all ? '' : inp.value.trim().toLowerCase(); const L = getList().filter(o => !q || o.toLowerCase().includes(q));
+    list.innerHTML = L.length ? L.map(o => `<div class="cb-opt${o === inp.value ? ' on' : ''}">${esc(o)}</div>`).join('') : `<div class="cb-none">${q ? 'Tiada padanan — teks baru akan disimpan' : 'Tiada senarai'}</div>`;
+    list.querySelectorAll('.cb-opt').forEach(d => d.onmousedown = d.ontouchstart = e => { e.preventDefault(); inp.value = d.textContent; box.classList.remove('open'); inp.dispatchEvent(new Event('change')); });
+    box.classList.add('open'); };
+  inp.onfocus = () => show(true); inp.oninput = () => show(false);
+  inp.onblur = () => setTimeout(() => box.classList.remove('open'), 150);
+  box.querySelector('.cb-arr').onmousedown = e => { e.preventDefault(); if (box.classList.contains('open')) box.classList.remove('open'); else { inp.focus(); show(true); } };
+}
 function bindSugg(sh) { sh.querySelectorAll('[data-sg]').forEach(b => b.onclick = () => { sh.querySelector('#' + b.dataset.sg).value = b.textContent; }); }
 
 function openTaskEditor(t) {
   const isNew = !t; t = t || { id: newId(), type: 'task', status: 'IN_PROGRESS', start_date: T0(), due_date: '' };
   openSheet(isNew ? 'TASK BARU' : 'EDIT TASK', `<div class="mgrid"><div class="mleft">
-    <div class="fld"><label>1. Projek *</label><input id="f_project" value="${esc(t.project)}"></div>
-    <div class="fld"><label>2. Subprojek</label><input id="f_sub" value="${esc(t.subproject)}"></div>
+    <div class="fld"><label>1. Projek *</label><div class="combo"><input id="f_project" value="${esc(t.project)}" autocomplete="off"><button type="button" class="cb-arr" tabindex="-1">▾</button><div class="cb-list"></div></div></div>
+    <div class="fld"><label>2. Subprojek</label><div class="combo"><input id="f_sub" value="${esc(t.subproject)}" autocomplete="off"><button type="button" class="cb-arr" tabindex="-1">▾</button><div class="cb-list"></div></div></div>
     <div class="fld"><label>Tugasan / Task *</label><input id="f_title" value="${esc(t.title)}"></div>
     <div class="fld"><label>Lead</label><input id="f_lead" value="${esc(t.lead)}"></div>
     <div class="g2"><div class="fld"><label>3. Tarikh Mula</label><input type="date" id="f_start" value="${esc(t.start_date)}"></div>
@@ -980,6 +990,12 @@ function openTaskEditor(t) {
     </div><div class="eprev"><div class="ephead"><span class="updtab on">📝 NOTES / UPDATE</span></div>${updPane()}</div></div>`,
     (sh, close) => {
       let st = t.status; bindSugg(sh);
+      // v5.34: dropdown Projek (senarai Progress Projek) & Subprojek (ikut projek dipilih)
+      const TK = tasks();
+      bindCombo(sh.querySelector('#f_project'), () => stats().byProject.map(p => p.n));
+      bindCombo(sh.querySelector('#f_sub'), () => { const pv = sh.querySelector('#f_project').value.trim().toLowerCase();
+        const src = pv ? TK.filter(x => (x.project || '').toLowerCase() === pv) : TK;
+        const l = [...new Set(src.map(x => x.subproject).filter(Boolean))].sort(); return l.length || !pv ? l : [...new Set(TK.map(x => x.subproject).filter(Boolean))].sort(); });
       mountUpdates(sh, t, isNew);
       sh.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { st = b.dataset.st; sh.querySelectorAll('[data-st]').forEach(x => x.className = 'btn ' + (x.dataset.st === st ? (st === 'DONE' ? 'pri' : 'amb') : '')); });
       sh.querySelector('#f_cancel').onclick = close;
