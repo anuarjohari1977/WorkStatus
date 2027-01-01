@@ -1320,7 +1320,8 @@ function shareRecord(r) {
   if (N) N.share(r.title, t); else { navigator.clipboard && navigator.clipboard.writeText(t); toast('Disalin'); }
 }
 /* v5.35: PDF laporan ikut template FHSB "Laporan Kemas Kini" (tanpa ringkasan status / analisis AI / nota susulan) */
-async function reportHtml(r, reportText) {
+async function reportHtml(r, reportText, opt) {
+  opt = opt || {}; const withLogo = opt.logo !== false;
   const u = ups(r).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.at || 0) - (b.at || 0)), isM = r.type === 'meeting';
   const proj = r.project && r.project !== 'MESYUARAT' ? r.project : '', sub = r.subproject && r.subproject !== 'MESYUARAT' ? r.subproject : '';
   const nImg = u.reduce((n, x) => n + (x.imgs || []).length, 0);
@@ -1373,7 +1374,7 @@ tr.rw{page-break-inside:avoid;break-inside:avoid}tr.rw td{border-top:1px solid #
 .pill{display:inline-block;padding:2px 7px;font-size:8.5pt;font-weight:700;border:1px solid}.pill.ok{color:#16833a;background:#e9f7ee;border-color:#8fd3a5}.pill.ip{color:#8a5a00;background:#fff6dd;border-color:#e3c15a}.pill.bad{color:#b0102a;background:#fdeaea;border-color:#eba0a8}
 .sig{margin-top:34px;padding-top:14px;border-top:1px solid #dde3ea;page-break-inside:avoid}.sig h4{margin:0 0 6px;font-size:11pt}.sig div{display:flex;font-size:10pt}.sig div span{width:130px}
 </style></head><body>
-<div class="hd"><div class="lg"><img src="fhsb_logo.jpg"><span>FARADISSE HIGH SDN BHD</span></div><div><h1>${title}</h1><div class="g">Dijana pada ${dmy(T0())}, ${hm(now)} · Laporan Penuh</div></div></div>
+<div class="hd">${withLogo ? '<div class="lg"><img src="fhsb_logo.jpg"><span>FARADISSE HIGH SDN BHD</span></div>' : ''}<div><h1>${title}</h1><div class="g">Dijana pada ${dmy(T0())}, ${hm(now)} · Laporan Penuh</div></div></div>
 <div class="info"><div>${kv(L)}</div><div>${kv(R)}</div></div>
 <h2>1. Pengenalan &amp; Objektif</h2>
 <p>Laporan ini adalah asas kepada update semasa. Setiap kemas kini direkodkan berdasarkan gambar fizikal dan penerangan status lapangan yang disertakan bagi memastikan laporan semasa.</p>
@@ -1388,10 +1389,21 @@ ${rows || '<tr class="rw"><td colspan="4" class="dash" style="padding:14px">Tiad
 </body></html>`;
 }
 async function exportPdf(r, reportText) {
-  toast('Menyediakan PDF…');
-  const html = await reportHtml(r, reportText);
-  if (N && N.printHtml) N.printHtml((r.type === 'meeting' ? 'Mesyuarat ' : 'Tugasan ') + r.title, html);
-  else { const w = window.open(''); if (w) { w.document.write(html); w.document.close(); } }
+  // v5.36: pilih PDF dengan atau tanpa logo FHSB
+  const last = P.get('pdf_logo') !== '0';
+  openSheet('JANA PDF LAPORAN', `<div class="note">Pilih jenis header laporan:</div>
+    <div class="pdfopt">
+      <button class="btn ${last ? 'amb' : ''}" data-logo="1"><img src="fhsb_logo.jpg" alt=""><span><b>Dengan logo FHSB</b><small>Logo &amp; nama Faradisse High Sdn Bhd</small></span></button>
+      <button class="btn ${!last ? 'amb' : ''}" data-logo="0"><span class="nolg">—</span><span><b>Tanpa logo</b><small>Tajuk laporan sahaja</small></span></button>
+    </div>`, (sh, close) => {
+    sh.querySelectorAll('[data-logo]').forEach(b => b.onclick = async () => {
+      const logo = b.dataset.logo === '1'; P.set('pdf_logo', logo ? '1' : '0'); close();
+      toast('Menyediakan PDF…');
+      const html = await reportHtml(r, reportText, { logo });
+      if (N && N.printHtml) N.printHtml((r.type === 'meeting' ? 'Mesyuarat ' : 'Tugasan ') + r.title, html);
+      else { const w = window.open(''); if (w) { w.document.write(html); w.document.close(); } }
+    });
+  });
 }
 async function makeReport(r) {
   const isM = r.type === 'meeting';

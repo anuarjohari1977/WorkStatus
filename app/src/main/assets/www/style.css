@@ -615,3 +615,10 @@ label.btn{cursor:pointer;display:inline-flex;align-items:center}
 .cb-opt{padding:11px 14px;font-size:14px;color:var(--text,#f2ebd3);border-bottom:1px solid rgba(212,175,55,.12);cursor:pointer}
 .cb-opt:active,.cb-opt.on{background:rgba(212,175,55,.22);color:var(--cyan)}
 .cb-none{padding:10px 14px;font-size:12px;color:var(--dim);font-style:italic}
+
+/* v5.36 pilihan logo PDF */
+.pdfopt{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.pdfopt .btn{display:flex;align-items:center;gap:14px;text-align:left;padding:12px 14px;min-height:64px}
+.pdfopt img{width:42px;height:42px;object-fit:contain;background:#fff;border-radius:4px;padding:2px}
+.pdfopt .nolg{width:42px;height:42px;display:inline-flex;align-items:center;justify-content:center;border:1px dashed currentColor;border-radius:4px;opacity:.6}
+.pdfopt b{display:block;font-size:14px;letter-spacing:.06em}.pdfopt small{display:block;font-size:11px;opacity:.75;margin-top:2px;letter-spacing:0}
