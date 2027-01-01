@@ -1411,7 +1411,12 @@ async function makeReport(r) {
   const res = await nAsync('claude', 'Anda pegawai PMO. Tulis dalam Bahasa Melayu formal, teks biasa tanpa markdown (guna • untuk poin).',
     `Tulis ${isM ? 'LAPORAN MESYUARAT / MINIT RINGKAS' : 'LAPORAN KEMAJUAN TUGASAN'} berdasarkan maklumat di bawah. Struktur: 1) Ringkasan, 2) Perkara / kemajuan utama mengikut tarikh, 3) Isu & risiko, 4) Tindakan susulan (siapa/bila jika ada). Jangan reka fakta yang tiada.\n\n${recordText(r)}`, 1500);
   close2();
-  if (!res.ok) { toast('Gagal jana laporan: ' + res.error, 5000); return; }
+  if (!res.ok) {
+    // v5.37: laporan PDF (template FHSB) tidak perlukan Claude — teruskan tanpa teks AI
+    const bad = /401|x-api-key|api key|authentication/i.test(res.error || '');
+    toast(bad ? 'Claude API key tidak sah — semak Tetapan › Claude API. Laporan PDF dijana tanpa teks AI.' : 'Claude tidak dapat dihubungi — laporan PDF dijana tanpa teks AI.', 6000);
+    exportPdf(r); return;
+  }
   openSheet('LAPORAN · CLAUDE', `
     <div class="fld"><textarea id="rp_text" style="min-height:52vh;font-size:14.5px;line-height:1.55">${esc(res.text.trim())}</textarea></div>
     <div class="actions"><button class="btn" id="rp_copy">Salin</button><button class="btn" id="rp_share">↗ Kongsi</button><button class="btn" id="rp_pdf">⬇ PDF (dengan gambar)</button><span class="sp"></span><button class="btn amb" id="rp_save">Simpan sebagai update</button></div>`,
@@ -1627,7 +1632,7 @@ function openSettings() {
       const g = id => sh.querySelector(id).value.trim();
       const saveAll = () => {
         P.set('cloud_url', g('#s_url')); P.set('cloud_pass', sh.querySelector('#s_pass').value); P.set('cloud_file', g('#s_file') || DEFAULT_FILE);
-        P.set('claude_key', g('#s_ckey')); P.set('claude_model', g('#s_cmodel'));
+        P.set('claude_key', (g('#s_ckey') || '').replace(/\s+/g, '')); P.set('claude_model', g('#s_cmodel'));
         P.set('imap_host', g('#s_ihost')); P.set('imap_port', g('#s_iport') || '993'); P.set('imap_user', g('#s_iuser')); P.set('imap_pass', sh.querySelector('#s_ipass').value);
         P.set('imap_folder', g('#s_ifold') || '*'); P.set('imap_days', g('#s_idays') || '180'); P.set('imap_interval', g('#s_iint'));
         P.set('imap_auto', sh.querySelector('#s_iauto').checked ? '1' : '0');
