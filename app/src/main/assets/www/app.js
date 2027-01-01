@@ -1319,30 +1319,73 @@ function shareRecord(r) {
   const t = recordText(r);
   if (N) N.share(r.title, t); else { navigator.clipboard && navigator.clipboard.writeText(t); toast('Disalin'); }
 }
+/* v5.35: PDF laporan ikut template FHSB "Laporan Kemas Kini" (tanpa ringkasan status / analisis AI / nota susulan) */
 async function reportHtml(r, reportText) {
-  const u = ups(r).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')), isM = r.type === 'meeting';
-  const rows = isM
-    ? [['Tarikh', `${HARI[new Date(mAt(r)).getDay()]}, ${dmy(r.start_date)}`], ['Masa', `${r.meeting_time || '-'}${r.end_time ? ' – ' + r.end_time : ''}`], ['Lokasi', r.location], ['Pengerusi', r.lead], ['Projek', r.project !== 'MESYUARAT' ? r.project : '']]
-    : [['Projek', r.project], ['Subprojek', r.subproject], ['Lead', r.lead], ['Tempoh', `${dmy(r.start_date)} → ${dmy(r.due_date)}`], ['Status', isDone(r) ? 'DONE' : isLate(r) ? 'LEWAT' : 'IN PROGRESS']];
-  let ub = '';
-  for (let i = 0; i < u.length; i++) {
-    const x = u[i]; let im = '';
-    for (const nm of x.imgs || []) { const d = await getImg(nm); if (d) im += `<img src="${d}">`; }
-    ub += `<div class="u"><h3>Update ${i + 1} · ${dmy(x.date)}</h3>${x.text ? `<p>${esc(x.text)}</p>` : ''}${im ? `<div class="im">${im}</div>` : ''}</div>`;
+  const u = ups(r).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.at || 0) - (b.at || 0)), isM = r.type === 'meeting';
+  const proj = r.project && r.project !== 'MESYUARAT' ? r.project : '', sub = r.subproject && r.subproject !== 'MESYUARAT' ? r.subproject : '';
+  const nImg = u.reduce((n, x) => n + (x.imgs || []).length, 0);
+  const done = isDone(r), late = !done && isLate(r);
+  const stTxt = isM ? (r.status === 'DONE' ? 'Selesai' : 'Dijadualkan') : done ? 'Selesai' : late ? 'Lewat' : 'Dalam Tindakan';
+  const stCls = stTxt === 'Selesai' ? 'ok' : stTxt === 'Lewat' ? 'bad' : 'ip';
+  const prog = isM ? '' : done ? 100 : 50;
+  const dates = u.map(x => x.date).filter(Boolean);
+  const tempoh = isM ? `${dmy(r.start_date)}${r.meeting_time ? ', ' + r.meeting_time : ''}${r.end_time ? ' – ' + r.end_time : ''}`
+    : `${dmy(r.start_date || dates[0])} – ${dmy(r.due_date || dates[dates.length - 1])}`;
+  let nama = 'KHAIRUL ANUAR JOHARI'; try { nama = (mailSig() || '').split('\n')[0].trim() || nama; } catch (e) { }
+  const now = new Date(), title = isM ? 'Laporan Mesyuarat' : 'Laporan Kemas Kini';
+  const L = isM
+    ? [['Mesyuarat', r.title], ['Projek', proj], ['Pengerusi', r.lead], ['Lokasi', r.location]]
+    : [['Nama Projek', proj], ['Module', sub], ['Tugasan', r.title], ['Pegawai Pelapor', r.lead]];
+  const R = [[isM ? 'Tarikh / Masa' : 'Tempoh Rekod', tempoh], ['Tarikh Laporan', dmy(T0())], ['Bil. Gambar', String(nImg)], ['Bil. Kemas Kini', String(u.length)]];
+  const kv = a => a.filter(x => x[1]).map(x => `<div><b>${x[0]}:</b> ${esc(x[1])}</div>`).join('');
+  // baris jadual: satu baris bagi setiap gambar (update tanpa gambar = satu baris)
+  const rowsArr = [];
+  u.forEach((x, ui) => { const im = x.imgs || []; if (!im.length) rowsArr.push({ x, ui, nm: '', k: 0, n: 0 }); else im.forEach((nm, k) => rowsArr.push({ x, ui, nm, k: k + 1, n: im.length })); });
+  let rows = '';
+  for (let i = 0; i < rowsArr.length; i++) {
+    const o = rowsArr[i], last = o.ui === u.length - 1 && (o.k === o.n);
+    const src = o.nm ? await getImg(o.nm) : '';
+    const who = o.x.by || r.lead || '';
+    rows += `<tr class="rw"><td class="c1"><b>${dmy(o.x.date)}</b>${o.n ? `<small>Gambar ${o.k} / ${o.n}</small>` : `<small>Kemas kini ${o.ui + 1}</small>`}</td>
+      <td class="c2">${src ? `<img src="${src}"><small>Ruj: ${esc(o.nm.replace(/\.[a-z0-9]+$/i, ''))}</small>` : '<span class="dash">-</span>'}</td>
+      <td class="c3"><i>1. TARIKH</i><b>${dmy(o.x.date)}</b><i>2. PERKARA</i><b>${esc(r.title)}</b><i>3. REPORT INFO</i><span class="ri">${o.k <= 1 && o.x.text ? esc(o.x.text) : '-'}</span></td>
+      <td class="c4">${last ? `<span class="pill ${stCls}">${stTxt}</span><small>Dikemas kini ${dmy(o.x.date)}${o.x.at ? ' ' + hm(o.x.at) : ''}${who ? ' oleh ' + esc(who) : ''}</small>` : '<span class="dash">-</span>'}</td></tr>`;
   }
+  const foot = `${title} · ${proj || r.title}`;
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-    body{font-family:Roboto,Arial,sans-serif;color:#1d2430;margin:28px;font-size:12.5pt}
-    .hd{border-bottom:3px solid #00A3C4;padding-bottom:10px;margin-bottom:16px}.hd small{color:#00809A;letter-spacing:.2em;font-size:9pt}
-    h1{font-size:18pt;margin:4px 0 0}table{border-collapse:collapse;width:100%;margin:8px 0 16px}td{border:1px solid #d5dbe3;padding:6px 9px;vertical-align:top}td:first-child{width:24%;background:#f3f6f9;font-weight:600}
-    h2{font-size:13pt;color:#00809A;border-bottom:1px solid #d5dbe3;padding-bottom:4px;margin-top:20px}p,.pre{white-space:pre-wrap;line-height:1.5;margin:4px 0}
-    .u{page-break-inside:avoid;margin:10px 0 16px}.u h3{font-size:11.5pt;margin:0 0 4px;color:#a26b00}.im{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.im img{width:48%;border:1px solid #d5dbe3;border-radius:4px}
-    .ft{margin-top:24px;font-size:9pt;color:#7a8696;border-top:1px solid #d5dbe3;padding-top:6px}</style></head><body>
-    <div class="hd"><small>STATUS KERJA · ${isM ? 'LAPORAN MESYUARAT' : 'LAPORAN TUGASAN'}</small><h1>${esc(r.title)}</h1></div>
-    <table>${rows.filter(x => x[1]).map(x => `<tr><td>${x[0]}</td><td>${esc(x[1])}</td></tr>`).join('')}</table>
-    ${reportText ? `<h2>Laporan</h2><div class="pre">${esc(reportText)}</div>` : ''}
-    ${r.notes ? `<h2>${isM ? 'Agenda / Nota' : 'Noted'}</h2><div class="pre">${esc(r.notes)}</div>` : ''}
-    ${u.length ? `<h2>Update (${u.length})</h2>${ub}` : ''}
-    <div class="ft">Dijana oleh Status Kerja pada ${dmy(T0())} ${hm(Date.now())}</div></body></html>`;
+@page{size:A4;margin:16mm 17mm 18mm;@bottom-left{content:"${foot.replace(/"/g, "'")}";font:8.5pt Helvetica,Arial,sans-serif;color:#637284}@bottom-right{content:"Halaman " counter(page) " dari " counter(pages);font:8.5pt Helvetica,Arial,sans-serif;color:#637284}}
+*{box-sizing:border-box}body{font-family:Helvetica,Arial,sans-serif;color:#1d2230;margin:0;font-size:10pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.hd{display:flex;align-items:center;gap:28px;padding-bottom:12px;border-bottom:2px solid #1d2230}
+.lg{width:auto;text-align:left}.lg img{width:62px;height:62px;object-fit:contain;display:block;margin:0 0 4px 12px}.lg span{display:block;font-size:6.8pt;font-weight:700;letter-spacing:.02em;text-align:left;white-space:nowrap}
+.hd h1{margin:0;font-size:22pt;letter-spacing:.02em}.hd .g{font-size:8.5pt;color:#637284;margin-top:4px}
+.info{display:grid;grid-template-columns:1fr 1fr;gap:0 24px;background:#f4f7fb;border:1px solid #dde5ef;padding:12px 14px;margin:16px 0 18px;line-height:1.75;font-size:10pt}
+h2{font-size:12.5pt;letter-spacing:.08em;margin:18px 0 10px;padding-bottom:6px;border-bottom:1px solid #dde3ea;text-transform:uppercase}
+p{margin:0 0 6px;line-height:1.6;font-size:10.5pt}.sk{font-size:9.5pt;color:#5b6f86}.nt{white-space:pre-wrap;background:#fafbfc;border-left:3px solid #c8102e;padding:8px 10px;margin-top:8px;font-size:10pt;line-height:1.55}
+table{width:100%;border-collapse:collapse;border:1px solid #d5dde8;font-size:9.5pt}thead{display:table-header-group}
+th{background:#eef2f8;text-align:left;padding:7px 8px;border-bottom:1px solid #d5dde8;font-size:10pt}
+.gh td{background:#f5f4f4;padding:6px 10px}.gh td:first-child{border-left:4px solid #c8102e}.gh small{display:block;font-size:7.5pt;letter-spacing:.12em;color:#8a5a62;font-weight:700}.gh b{font-size:11pt}
+.gh .rt{text-align:right;font-size:8pt;color:#637284}.gh .rt b{display:block;color:#c8102e;font-size:9.5pt}.gh .rt b.ok{color:#16833a}
+tr.rw{page-break-inside:avoid;break-inside:avoid}tr.rw td{border-top:1px solid #d5dde8;border-right:1px solid #d5dde8;padding:9px 8px;vertical-align:top}
+.c1{width:15%}.c1 b{display:block;font-size:10pt}.c1 small{color:#637284;font-size:8pt}
+.c2{width:35%}.c2 img{width:100%;max-height:230px;object-fit:cover;display:block}.c2 small{display:block;color:#637284;font-size:7.5pt;margin-top:3px;word-break:break-all}
+.c3{width:29%}.c3 i{display:block;font-style:normal;font-size:7.5pt;letter-spacing:.12em;color:#4d5b6d;font-weight:700;margin-top:6px}.c3 i:first-child{margin-top:0}.c3 b{display:block;font-size:10pt}.c3 .ri{display:block;white-space:pre-wrap;font-size:9.5pt;line-height:1.45}
+.c4{width:21%}.c4 small{display:block;color:#637284;font-size:7.5pt;margin-top:6px}.dash{color:#637284}
+.pill{display:inline-block;padding:2px 7px;font-size:8.5pt;font-weight:700;border:1px solid}.pill.ok{color:#16833a;background:#e9f7ee;border-color:#8fd3a5}.pill.ip{color:#8a5a00;background:#fff6dd;border-color:#e3c15a}.pill.bad{color:#b0102a;background:#fdeaea;border-color:#eba0a8}
+.sig{margin-top:34px;padding-top:14px;border-top:1px solid #dde3ea;page-break-inside:avoid}.sig h4{margin:0 0 6px;font-size:11pt}.sig div{display:flex;font-size:10pt}.sig div span{width:130px}
+</style></head><body>
+<div class="hd"><div class="lg"><img src="fhsb_logo.jpg"><span>FARADISSE HIGH SDN BHD</span></div><div><h1>${title}</h1><div class="g">Dijana pada ${dmy(T0())}, ${hm(now)} · Laporan Penuh</div></div></div>
+<div class="info"><div>${kv(L)}</div><div>${kv(R)}</div></div>
+<h2>1. Pengenalan &amp; Objektif</h2>
+<p>Laporan ini adalah asas kepada update semasa. Setiap kemas kini direkodkan berdasarkan gambar fizikal dan penerangan status lapangan yang disertakan bagi memastikan laporan semasa.</p>
+<div class="sk">Skop laporan: ${u.length} kemas kini, ${nImg} gambar.</div>
+${r.notes ? `<div class="nt"><b>${isM ? 'Agenda / Nota' : 'Noted'}:</b>\n${esc(r.notes)}</div>` : ''}
+<h2>2. Kemas Kini</h2>
+<table><thead><tr><th>Tarikh</th><th>Rujukan Gambar</th><th>Penerangan</th><th>Status</th></tr></thead><tbody>
+<tr class="gh"><td colspan="3"><small>${esc([proj, sub].filter(Boolean).join(' ').toUpperCase() || (isM ? 'MESYUARAT' : 'TUGASAN'))}</small><b>${esc(r.title)}</b></td><td class="rt">${nImg} gambar${prog !== '' ? `<b class="${prog === 100 ? 'ok' : ''}">Progress ${prog}%</b>` : ''}</td></tr>
+${rows || '<tr class="rw"><td colspan="4" class="dash" style="padding:14px">Tiada kemas kini direkodkan.</td></tr>'}
+</tbody></table>
+<div class="sig"><h4>Disediakan oleh;</h4><div><span>Nama :</span>${esc(nama)}</div></div>
+</body></html>`;
 }
 async function exportPdf(r, reportText) {
   toast('Menyediakan PDF…');
